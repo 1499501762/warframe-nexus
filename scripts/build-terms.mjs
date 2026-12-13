@@ -334,6 +334,7 @@ const MANUAL_TERMS = {
   'dvad luxxum ornament': '得瓦特 乐升饰物',
   'prisma veritux': '棱晶·真理巨剑',
   'fornax drowners': '熔城溺亡帮',
+  'customize a piece of equipments colours': '自定义一件装备的颜色。',
   'basilisk fighter decoration': '蛇妖战机装饰',
   'cutter fighter decoration': '切割战机装饰',
   'flak fighter decoration': '高炮战机装饰',

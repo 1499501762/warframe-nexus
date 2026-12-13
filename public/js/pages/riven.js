@@ -8,7 +8,7 @@ import {
   normalizeScanText,
   parseRivenScan,
 } from '../riven-scan.js';
-import { findRivenWeapon } from '../riven-weapons.js';
+import { findRivenWeapon, RIVEN_WEAPONS } from '../riven-weapons.js';
 import {
   formatRivenValue,
   rivenDisplayNumber,
@@ -22,6 +22,12 @@ import {
   rivenValue,
   statMeta,
 } from '../riven.js';
+import {
+  fetchRivenTradeData,
+  RIVEN_TRADE_TYPE_KEYS,
+  RIVEN_TRADE_WEAPON_ZH,
+  RIVEN_TRADE_URL,
+} from '../riven-trade.js';
 
 const NORMAL_ORDER = [
   'WeaponDamageAmountMod', 'WeaponMeleeDamageMod',
@@ -77,6 +83,39 @@ const TYPE_LABEL_KEYS = {
   kitgun: 'riven.type.kitgun',
   zaw: 'riven.type.zaw',
 };
+
+const TRADE_WEAPONS_BY_EN = new Map(
+  RIVEN_WEAPONS.map((weapon) => [weapon.en.toLocaleLowerCase(), weapon]),
+);
+
+function tradeTypeLabel(i18n, itemType) {
+  const key = RIVEN_TRADE_TYPE_KEYS[itemType];
+  return key ? i18n.t(key) : String(itemType ?? '').replace(/\s*Riven Mod$/i, '');
+}
+
+function tradeWeaponLabel(i18n, row) {
+  if (!row.compatibility) {
+    const type = tradeTypeLabel(i18n, row.itemType);
+    const typePrefix = i18n.lang === 'zh' && /[A-Za-z0-9]$/.test(type) ? `${type} ` : type;
+    return i18n.t('riven.trade.unrevealed', { type: typePrefix });
+  }
+  const manualName = RIVEN_TRADE_WEAPON_ZH[row.compatibility];
+  if (manualName) return i18n.lang === 'en' ? row.compatibility : manualName;
+  const weapon = TRADE_WEAPONS_BY_EN.get(row.compatibility.toLocaleLowerCase());
+  if (weapon) return i18n.lang === 'en' ? weapon.en : weapon.zh;
+  return row.compatibility;
+}
+
+function tradeWeaponEnglishLabel(i18n, row) {
+  if (!row.compatibility) {
+    return `${row.itemType.replace(/\s*Riven Mod$/i, '')} Riven Mod (Unrevealed)`;
+  }
+  return row.compatibility;
+}
+
+function tradePrice(i18n, value) {
+  return i18n.formatNumber(value, { maximumFractionDigits: 1 });
+}
 
 function toggleField(id, leftLabel, rightLabel, labelText, checked, onChange) {
   const input = el('input', {
@@ -219,14 +258,21 @@ export function createRivenPage({ i18n }) {
       text: i18n.t('riven.analysis.title'),
       class: 'is-active',
       attrs: { 'aria-pressed': 'true' },
-      onclick: () => setViewerOpen(false),
+      onclick: () => setMode('analysis'),
     }),
     el('button', {
       type: 'button',
       dataset: { mode: 'viewer' },
       text: i18n.t('riven.tableViewerTitle'),
       attrs: { 'aria-pressed': 'false' },
-      onclick: () => setViewerOpen(true),
+      onclick: () => setMode('viewer'),
+    }),
+    el('button', {
+      type: 'button',
+      dataset: { mode: 'trade' },
+      text: i18n.t('riven.trade.title'),
+      attrs: { 'aria-pressed': 'false' },
+      onclick: () => setMode('trade'),
     }),
   );
   const page = el('div', { class: 'riven-page' },
@@ -243,36 +289,45 @@ export function createRivenPage({ i18n }) {
 
 
   let tableViewerMode = false;
-  let viewerOpen = false;
+  let currentMode = 'analysis';
+  let tradePanel;
+  let tradeTitle;
 
-  function applyViewerState(open) {
-    viewerOpen = open;
-    top.classList.toggle('is-viewer', open);
-    analysisSection.hidden = open;
-    resultColumn.hidden = open;
-    analysisResultPanel.hidden = open;
-    tableViewerPanel.hidden = !open;
-    tableViewerMode = open;
+  function applyMode(mode) {
+    currentMode = mode;
+    const isViewer = mode === 'viewer';
+    const isTrade = mode === 'trade';
+    top.classList.toggle('is-viewer', isViewer);
+    top.classList.toggle('is-trade', isTrade);
+    analysisSection.hidden = mode !== 'analysis';
+    resultColumn.hidden = mode !== 'analysis';
+    analysisResultPanel.hidden = mode !== 'analysis';
+    tableViewerPanel.hidden = !isViewer;
+    if (tradePanel) tradePanel.hidden = !isTrade;
+    if (isTrade) tables.hidden = true;
+    if (isViewer) tableViewerMode = true;
     for (const button of modeSwitch.querySelectorAll('[data-mode]')) {
-      const active = button.dataset.mode === (open ? 'viewer' : 'analysis');
+      const active = button.dataset.mode === mode;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     }
-    renderTables();
+    if (!isTrade) renderTables();
+    if (isTrade) loadTradeData(true);
     requestAnimationFrame(() => {
-      (open ? viewerTitle : analysisTitle).focus({ preventScroll: true });
+      const activeTitle = isTrade ? tradeTitle : (isViewer ? viewerTitle : analysisTitle);
+      activeTitle?.focus({ preventScroll: true });
     });
   }
 
-  function setViewerOpen(open) {
-    if (viewerOpen === open) return;
+  function setMode(mode) {
+    if (currentMode === mode) return;
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (!reduceMotion && 'startViewTransition' in Element.prototype) {
-      const transition = stage.startViewTransition(() => applyViewerState(open));
+      const transition = stage.startViewTransition(() => applyMode(mode));
       transition.ready.catch(() => {});
       return;
     }
-    applyViewerState(open);
+    applyMode(mode);
     if (reduceMotion) return;
     stage.classList.remove('is-entering');
     void stage.offsetWidth;
@@ -557,7 +612,7 @@ export function createRivenPage({ i18n }) {
   });
   const analysisSection = el('section', {
     id: 'riven-analysis-panel',
-    class: 'panel riven-analysis',
+    class: 'panel riven-mode-panel riven-analysis',
     attrs: { 'aria-labelledby': 'riven-analysis-title' },
   },
     el('div', { class: 'riven-panel-head' }, analysisTitle),
@@ -565,13 +620,15 @@ export function createRivenPage({ i18n }) {
   );
   const analysisResultPanel = el('section', {
     id: 'riven-analysis-result-panel',
-    class: 'panel riven-analysis-result',
+    class: 'panel riven-mode-panel riven-analysis-result',
     attrs: { 'aria-labelledby': 'riven-analysis-result-title' },
   },
-    el('h2', {
-      id: 'riven-analysis-result-title',
-      text: i18n.t('riven.analysis.resultTitle'),
-    }),
+    el('div', { class: 'riven-panel-head' },
+      el('h2', {
+        id: 'riven-analysis-result-title',
+        text: i18n.t('riven.analysis.resultTitle'),
+      }),
+    ),
     analysisResultHost,
   );
 
@@ -631,7 +688,7 @@ export function createRivenPage({ i18n }) {
   });
   const tableViewerPanel = el('section', {
     id: 'riven-table-viewer',
-    class: 'panel riven-table-viewer',
+    class: 'panel riven-mode-panel riven-table-viewer',
     hidden: true,
     attrs: { 'aria-labelledby': 'riven-table-viewer-title' },
   },
@@ -651,11 +708,367 @@ export function createRivenPage({ i18n }) {
       ),
     ),
   );
+
+  const tradeSearch = el('input', {
+    type: 'search',
+    id: 'riven-trade-search',
+    class: 'riven-select riven-trade__search',
+    placeholder: i18n.t('riven.trade.searchPlaceholder'),
+    attrs: { autocomplete: 'off' },
+  });
+  const tradeType = el('select', { id: 'riven-trade-type', class: 'riven-select' },
+    el('option', { value: 'all', text: i18n.t('riven.trade.allTypes') }),
+    ...Object.keys(RIVEN_TRADE_TYPE_KEYS).map((itemType) => el('option', {
+      value: itemType,
+      text: tradeTypeLabel(i18n, itemType),
+    })),
+  );
+  const tradeReroll = el('select', { id: 'riven-trade-reroll', class: 'riven-select' },
+    el('option', { value: 'all', text: i18n.t('riven.trade.allStates') }),
+    el('option', { value: 'no', text: i18n.t('riven.trade.unrerolled') }),
+    el('option', { value: 'yes', text: i18n.t('riven.trade.rerolledYes') }),
+  );
+  const tradeSort = el('select', { id: 'riven-trade-sort', class: 'riven-select' },
+    el('option', { value: 'name', text: i18n.t('riven.trade.sortName') }),
+    el('option', { value: 'popular', text: i18n.t('riven.trade.sortPopular') }),
+    el('option', { value: 'popularAsc', text: i18n.t('riven.trade.sortPopularAsc') }),
+    el('option', { value: 'average', text: i18n.t('riven.trade.sortAverage') }),
+    el('option', { value: 'averageAsc', text: i18n.t('riven.trade.sortAverageAsc') }),
+    el('option', { value: 'median', text: i18n.t('riven.trade.sortMedian') }),
+    el('option', { value: 'medianAsc', text: i18n.t('riven.trade.sortMedianAsc') }),
+  );
+  const tradeStatus = el('p', {
+    class: 'riven-trade__status',
+    attrs: { role: 'status', 'aria-live': 'polite' },
+  });
+  const tradeRetry = el('button', {
+    type: 'button',
+    class: 'button button--ghost riven-trade__retry',
+    text: i18n.t('riven.trade.retry'),
+    hidden: true,
+    onclick: () => loadTradeData(true),
+  });
+  const tradeSourceLink = el('a', {
+    class: 'riven-trade__source-link',
+    href: RIVEN_TRADE_URL,
+    text: i18n.t('riven.trade.sourceLink'),
+    target: '_blank',
+    rel: 'noopener noreferrer',
+  });
+  const tradeMeta = el('div', { class: 'riven-trade__meta' },
+    tradeStatus,
+    tradeSourceLink,
+  );
+  const tradeTableHost = el('div', { class: 'riven-trade__table-host' });
+  tradeTitle = el('h2', {
+    id: 'riven-trade-title',
+    text: i18n.t('riven.trade.title'),
+    attrs: { tabindex: '-1' },
+  });
+  tradePanel = el('section', {
+    id: 'riven-trade-panel',
+    class: 'panel riven-mode-panel riven-trade',
+    hidden: true,
+    attrs: { 'aria-labelledby': 'riven-trade-title' },
+  },
+    el('div', { class: 'riven-panel-head' },
+      tradeTitle,
+      el('span', { class: 'badge', text: i18n.t('riven.trade.weekly') }),
+    ),
+    tradeMeta,
+    tradeRetry,
+    el('div', { class: 'riven-trade__controls' },
+      el('label', { class: 'riven-field', for: 'riven-trade-search' },
+        el('span', { class: 'label', text: i18n.t('riven.trade.search') }),
+        tradeSearch,
+      ),
+      el('label', { class: 'riven-field', for: 'riven-trade-type' },
+        el('span', { class: 'label', text: i18n.t('riven.trade.type') }),
+        tradeType,
+      ),
+      el('label', { class: 'riven-field', for: 'riven-trade-reroll' },
+        el('span', { class: 'label', text: i18n.t('riven.trade.rerolled') }),
+        tradeReroll,
+      ),
+      el('label', { class: 'riven-field', for: 'riven-trade-sort' },
+        el('span', { class: 'label', text: i18n.t('riven.trade.sort') }),
+        tradeSort,
+      ),
+    ),
+    tradeTableHost,
+  );
   const resultColumn = el('div', { class: 'riven-top__right' },
     analysisResultPanel,
   );
-  top.append(analysisSection, resultColumn, tableViewerPanel);
+  top.append(analysisSection, resultColumn, tableViewerPanel, tradePanel);
   tables.append(positivePanel, splicedPanel, negativePanel);
+
+  const tradeState = {
+    status: 'idle',
+    rows: [],
+    updatedAt: null,
+    error: null,
+  };
+  let tradeVisibleCount = 100;
+  const tradeFilters = {
+    query: '',
+    type: 'all',
+    rerolled: 'all',
+    sort: 'name',
+  };
+  const tradeNameCollator = new Intl.Collator('en', {
+    numeric: true,
+    sensitivity: 'base',
+  });
+
+  function tradeWeaponSortName(row) {
+    if (!row.compatibility) return `\uFFFF${row.itemType}`;
+    const weapon = TRADE_WEAPONS_BY_EN.get(row.compatibility.toLocaleLowerCase());
+    return weapon?.en || row.compatibility;
+  }
+
+  function tradeFilteredRows() {
+    const query = tradeFilters.query.trim().toLocaleLowerCase(i18n.locale);
+    const filtered = tradeState.rows.filter((row) => {
+      if (tradeFilters.type !== 'all' && row.itemType !== tradeFilters.type) return false;
+      if (tradeFilters.rerolled !== 'all' && row.rerolled !== (tradeFilters.rerolled === 'yes')) return false;
+      if (!query) return true;
+      const haystack = [
+        row.compatibility || '',
+        tradeWeaponLabel(i18n, row),
+        tradeTypeLabel(i18n, row.itemType),
+      ].join(' ').toLocaleLowerCase(i18n.locale);
+      return haystack.includes(query);
+    });
+    filtered.sort((left, right) => {
+      if (tradeFilters.sort === 'name') {
+        const byName = tradeNameCollator.compare(tradeWeaponSortName(left), tradeWeaponSortName(right));
+        if (byName !== 0) return byName;
+        return Number(left.rerolled) - Number(right.rerolled);
+      }
+      if (tradeFilters.sort === 'popularAsc') return left.pop - right.pop || left.avg - right.avg;
+      if (tradeFilters.sort === 'averageAsc') return left.avg - right.avg || left.pop - right.pop;
+      if (tradeFilters.sort === 'medianAsc') return left.median - right.median || left.pop - right.pop;
+      if (tradeFilters.sort === 'average') return right.avg - left.avg || right.pop - left.pop;
+      if (tradeFilters.sort === 'median') return right.median - left.median || right.pop - left.pop;
+      return right.pop - left.pop || right.avg - left.avg;
+    });
+    return filtered;
+  }
+
+  function renderTradeTable() {
+    const allRows = tradeFilteredRows();
+    const rows = allRows.slice(0, tradeVisibleCount);
+    const count = el('p', {
+      class: 'riven-trade__count',
+      attrs: { role: 'status' },
+      text: i18n.t('riven.trade.count', {
+        shown: i18n.formatNumber(rows.length),
+        total: i18n.formatNumber(allRows.length),
+      }),
+    });
+    if (!allRows.length) {
+      tradeTableHost.replaceChildren(
+        count,
+        el('p', { class: 'empty-state', text: i18n.t('riven.trade.empty') }),
+      );
+      return;
+    }
+
+    const body = document.createElement('tbody');
+    const fragment = document.createDocumentFragment();
+    for (const row of rows) {
+      const weaponLabel = tradeWeaponLabel(i18n, row);
+      const englishLabel = tradeWeaponEnglishLabel(i18n, row);
+      const showEnglish = i18n.lang === 'zh' && englishLabel !== weaponLabel;
+      fragment.append(el('tr', {},
+        el('th', { scope: 'row', class: 'riven-trade__weapon' },
+          el('span', { text: weaponLabel }),
+          showEnglish ? el('small', { lang: 'en', text: englishLabel }) : null,
+        ),
+        el('td', {
+          text: tradeTypeLabel(i18n, row.itemType),
+          attrs: {
+            'data-label': i18n.t('riven.trade.category'),
+            'data-cell': 'type',
+          },
+        }),
+        el('td', {
+          class: `riven-trade__state${row.rerolled ? ' is-rerolled' : ''}`,
+          attrs: {
+            'data-label': i18n.t('riven.trade.state'),
+            'data-cell': 'state',
+          },
+          text: i18n.t(row.rerolled ? 'riven.trade.rerolledYes' : 'riven.trade.unrerolled'),
+        }),
+        el('td', {
+          class: 'riven-table__num',
+          attrs: {
+            'data-label': i18n.t('riven.trade.samples'),
+            'data-cell': 'heat',
+          },
+          text: `${i18n.formatNumber(row.pop)}%`,
+        }),
+        el('td', {
+          class: 'riven-table__num',
+          attrs: {
+            'data-label': i18n.t('riven.trade.average'),
+            'data-cell': 'average',
+          },
+          text: tradePrice(i18n, row.avg),
+        }),
+        el('td', {
+          class: 'riven-table__num',
+          attrs: {
+            'data-label': i18n.t('riven.trade.median'),
+            'data-cell': 'median',
+          },
+          text: tradePrice(i18n, row.median),
+        }),
+        el('td', {
+          class: 'riven-table__num',
+          attrs: {
+            'data-label': i18n.t('riven.trade.min'),
+            'data-cell': 'min',
+          },
+          text: tradePrice(i18n, row.min),
+        }),
+        el('td', {
+          class: 'riven-table__num',
+          attrs: {
+            'data-label': i18n.t('riven.trade.max'),
+            'data-cell': 'max',
+          },
+          text: tradePrice(i18n, row.max),
+        }),
+      ));
+    }
+    body.append(fragment);
+    const table = el('table', { class: 'riven-table riven-trade__table' },
+      el('caption', { class: 'riven-trade__caption', text: i18n.t('riven.trade.caption') }),
+      el('colgroup', {},
+        el('col', { class: 'riven-trade__col-weapon' }),
+        el('col', { class: 'riven-trade__col-type' }),
+        el('col', { class: 'riven-trade__col-state' }),
+        el('col', { class: 'riven-trade__col-number' }),
+        el('col', { class: 'riven-trade__col-number' }),
+        el('col', { class: 'riven-trade__col-number' }),
+        el('col', { class: 'riven-trade__col-number' }),
+        el('col', { class: 'riven-trade__col-number' }),
+      ),
+      el('thead', {},
+        el('tr', {},
+          el('th', { scope: 'col', text: i18n.t('riven.trade.weapon') }),
+          el('th', { scope: 'col', text: i18n.t('riven.trade.category') }),
+          el('th', { scope: 'col', text: i18n.t('riven.trade.state') }),
+          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.samples') }),
+          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.average') }),
+          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.median') }),
+          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.min') }),
+          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.max') }),
+        ),
+      ),
+      body,
+    );
+    const more = allRows.length > rows.length
+      ? el('div', { class: 'riven-trade__more' },
+        el('button', {
+          type: 'button',
+          class: 'button button--ghost',
+          text: i18n.t('riven.trade.showMore'),
+          onclick: () => {
+            tradeVisibleCount += 100;
+            renderTradeTable();
+          },
+        }),
+      )
+      : null;
+    tradeTableHost.replaceChildren(
+      count,
+      el('div', {
+        class: 'riven-table-wrap riven-trade__table-wrap',
+        tabindex: 0,
+        attrs: { 'aria-label': i18n.t('riven.trade.caption') },
+      }, table),
+      ...(more ? [more] : []),
+    );
+  }
+
+  function renderTradeState() {
+    tradeRetry.hidden = tradeState.status !== 'error';
+    if (tradeState.status === 'loading' || tradeState.status === 'idle') {
+      tradeStatus.textContent = tradeState.status === 'loading' ? i18n.t('riven.trade.loading') : '';
+      if (tradeState.rows.length) {
+        renderTradeTable();
+      } else {
+        tradeTableHost.replaceChildren();
+      }
+      return;
+    }
+    if (tradeState.status === 'error') {
+      tradeStatus.textContent = tradeState.error || i18n.t('riven.trade.error');
+      if (tradeState.rows.length) {
+        renderTradeTable();
+      } else {
+        tradeTableHost.replaceChildren();
+      }
+      return;
+    }
+
+    const updatedLabel = tradeState.updatedAt
+      ? i18n.t('riven.trade.updated', { date: i18n.formatDateTime(tradeState.updatedAt) })
+      : i18n.t('riven.trade.updatedFallback');
+    tradeStatus.textContent = updatedLabel;
+    renderTradeTable();
+  }
+
+  async function loadTradeData(force = false) {
+    if (tradeState.status === 'loading' || (tradeState.status === 'ready' && !force)) return;
+    tradeState.status = 'loading';
+    tradeState.error = null;
+    renderTradeState();
+    try {
+      const result = await fetchRivenTradeData();
+      tradeState.rows = result.rows;
+      tradeState.updatedAt = result.updatedAt;
+      tradeState.status = 'ready';
+    } catch (error) {
+      tradeState.error = i18n.t('riven.trade.error');
+      tradeState.status = 'error';
+      console.warn('Riven trade data failed to load', error);
+    }
+    renderTradeState();
+  }
+
+  tradeSearch.addEventListener('input', () => {
+    tradeFilters.query = tradeSearch.value;
+    tradeVisibleCount = 100;
+    if (tradeState.status === 'ready') renderTradeTable();
+  });
+  tradeType.addEventListener('change', () => {
+    tradeFilters.type = tradeType.value;
+    tradeVisibleCount = 100;
+    if (tradeState.status === 'ready') renderTradeTable();
+  });
+  tradeReroll.addEventListener('change', () => {
+    tradeFilters.rerolled = tradeReroll.value;
+    tradeVisibleCount = 100;
+    if (tradeState.status === 'ready') renderTradeTable();
+  });
+  tradeSort.addEventListener('change', () => {
+    tradeFilters.sort = tradeSort.value;
+    tradeVisibleCount = 100;
+    if (tradeState.status === 'ready') renderTradeTable();
+  });
+  renderTradeState();
+
+  const tradeRefreshTimer = setInterval(() => {
+    if (currentMode === 'trade' && document.visibilityState === 'visible') loadTradeData(true);
+  }, 6 * 60 * 60 * 1000);
+  function onTradeVisibilityChange() {
+    if (document.visibilityState === 'visible' && currentMode === 'trade') loadTradeData(true);
+  }
+  document.addEventListener('visibilitychange', onTradeVisibilityChange);
 
   function onViewerControlChange() {
     tableViewerMode = true;
@@ -1840,6 +2253,8 @@ export function createRivenPage({ i18n }) {
     node: page,
     _cleanup() {
       document.removeEventListener('paste', onScanPaste);
+      document.removeEventListener('visibilitychange', onTradeVisibilityChange);
+      clearInterval(tradeRefreshTimer);
       if (scanPreviewImage.src) URL.revokeObjectURL(scanPreviewImage.src);
       scanWorkerPromise?.then((worker) => worker.terminate()).catch(() => {});
     },

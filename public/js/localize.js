@@ -24,6 +24,10 @@ const REGION_ALIASES = new Map([
   ['kuva fortress', '赤毒要塞'],
 ]);
 
+const BOUNTY_TYPE_OVERRIDES = new Map([
+  ['sabotage bounty', '破坏原型机'],
+]);
+
 export function createLocalizer(lang, terms) {
   const isZh = lang === 'zh';
   const data = terms || {};
@@ -313,10 +317,20 @@ export function createLocalizer(lang, terms) {
   function bountyType(value) {
     const text = String(value ?? '').trim();
     if (!text) return '';
-    if (!isZh) return text;
     const vault = /^Isolation Vault Chamber ([A-C])$/i.exec(text);
-    if (vault) return `隔离库（Chamber ${vault[1].toUpperCase()}）`;
-    return bountyTypes[normalizeKey(text)] || exact(text) || fallbackText(text);
+    if (vault) {
+      const letter = vault[1].toUpperCase();
+      const tier = { A: '2', B: '1', C: '3' }[letter];
+      return isZh
+        ? `隔离库（等级 ${tier}）`
+        : `Isolation Vault (Tier ${tier})`;
+    }
+    if (!isZh) return text;
+    const key = normalizeKey(text);
+    return BOUNTY_TYPE_OVERRIDES.get(key)
+      || bountyTypes[key]
+      || exact(text)
+      || fallbackText(text);
   }
 
   function conquest(kind, key, field = 'name', fallback = '') {

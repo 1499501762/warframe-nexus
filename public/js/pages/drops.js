@@ -120,6 +120,7 @@ export function createDropsPage({ i18n, lang }) {
     id: 'drops-search-input',
     class: 'search-input',
     type: 'search',
+    placeholder: i18n.t('drops.searchPlaceholder'),
     autocomplete: 'off',
     spellcheck: 'false',
     attrs: {
@@ -157,6 +158,11 @@ export function createDropsPage({ i18n, lang }) {
     attrs: { 'aria-busy': 'true' },
   });
   const meta = el('p', { class: 'drops-meta' });
+  const empty = el('div', { class: 'drops-empty', hidden: true },
+    el('span', { class: 'drops-empty__icon' }, icon('search')),
+    el('h2', { text: i18n.t('drops.emptyTitle') }),
+    el('p', { text: i18n.t('drops.emptyBody') }),
+  );
 
   const page = el('div', { class: 'drops-page' },
     el('div', { class: 'page-heading drops-heading' },
@@ -167,6 +173,7 @@ export function createDropsPage({ i18n, lang }) {
     ),
     searchForm,
     meta,
+    empty,
     status,
     results,
   );
@@ -187,9 +194,11 @@ export function createDropsPage({ i18n, lang }) {
     if (!normalized) {
       results.replaceChildren();
       results.setAttribute('aria-busy', 'false');
+      empty.hidden = false;
       setStatus('');
       return;
     }
+    empty.hidden = true;
 
     const matches = data.items
       .map((item) => ({ item, match: matchItem(item, normalized) }))

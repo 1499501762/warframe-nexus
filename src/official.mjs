@@ -96,6 +96,28 @@ export function parseOfficialWorldstate(rawText) {
   return task;
 }
 
+/**
+ * warframe-worldstate-parser discards the SyndicateMissions Seed field.
+ * Keep it on the parsed entries so deterministic bounty generation can use it.
+ */
+export function attachSyndicateSeeds(raw, data) {
+  const rawMissions = Array.isArray(raw?.SyndicateMissions)
+    ? raw.SyndicateMissions
+    : [];
+  if (!rawMissions.length || !Array.isArray(data?.syndicateMissions)) return data;
+
+  for (const mission of data.syndicateMissions) {
+    const id = String(mission?.id || '');
+    const source = rawMissions.find((entry) => (
+      typeof entry?.Tag === 'string'
+      && id.endsWith(entry.Tag)
+      && Number.isFinite(Number(entry.Seed))
+    ));
+    if (source) mission.seed = Number(source.Seed);
+  }
+  return data;
+}
+
 async function parseOfficialWorldstateInternal(rawText) {
   const originalFetch = globalThis.fetch;
   let blockedRequests = 0;
@@ -117,6 +139,7 @@ async function parseOfficialWorldstateInternal(rawText) {
 
   try {
     const data = await WorldState.build(rawText, { locale: 'en', logger: quietLogger });
+    attachSyndicateSeeds(JSON.parse(rawText), data);
     if (blockedRequests > 0 && process.env.WF_DEBUG === '1') {
       console.info(`[official] blocked ${blockedRequests} non-official lookup request(s)`);
     }

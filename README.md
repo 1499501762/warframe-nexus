@@ -1,6 +1,6 @@
 # Warframe Nexus
 
-A bilingual Warframe utility hub for live worldstate, arbitration schedules, glyph acquisition lookup, drop tables, local Riven screenshot analysis, and the small details that are easy to miss between resets.
+A bilingual Warframe utility hub for daily and weekly to-do tracking, live worldstate and bounty boards, arbitration schedules, glyph acquisition lookup, drop tables, local Riven screenshot analysis, and global Riven trade data.
 
 [![Deploy Pages](https://github.com/zjm960929/warframe-nexus/actions/workflows/pages.yml/badge.svg)](https://github.com/zjm960929/warframe-nexus/actions/workflows/pages.yml)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.18-339933)](https://nodejs.org/)
@@ -24,10 +24,11 @@ English | [中文](README.zh.md)
 ## Features
 
 - **Minimal home page**: centered title, social links, and square tool cards linking to every available page.
-- **Worldstate**: world cycle timers, daily and weekly reset countdowns, Darvo's Deal, Void Trader, Nightwave, arbitration, alerts, invasions, current events, Sortie, Archon Hunt, The Circuit (normal Warframes and Steel Path Incarnon weapons), the Steel Path weekly shop and daily incursions, Deep and Temporal Archimedea, Sentient Anomalies, and three fissure modules. Event cards show the event name, remaining time, and progress bar.
+- **To-do list**: daily, weekly, and limited tasks with reset countdowns; completed and hidden items persist locally, new task cycles restore automatically, and hidden items can be reviewed and restored.
+- **Worldstate**: world cycle timers, daily and weekly reset countdowns, Darvo's Deal, Void Trader, Nightwave, arbitration, alerts, invasions, current events, Sortie, Archon Hunt, The Circuit (normal Warframes and Steel Path Incarnon weapons), the Steel Path weekly shop and daily incursions, Deep and Temporal Archimedea, Sentient Anomalies, and three fissure modules. Six bounty modules cover Cetus, Fortuna, the Necralisk, Zariman, Sanctum Anatomica, and Höllvania with localized objectives, enemy factions, mission types, allies, and refresh countdowns. Event cards show the event name, remaining time, and progress bar.
 - **Global and China servers**: a capsule switch beside the Worldstate title loads the international feed or the China Tencent feed; the choice is saved locally.
 - **Arbitration schedule**: current and next arbitration, a local-time grouped schedule, 1/3/7/30/90-day views, mission-type and enemy-faction filters, and inline type/faction badges.
-- **Riven calculator**: normal and spliced stat ranges by weapon type, Riven Mod rank, and stat count, with the fixed 1.20x disposition; the analysis follows the actual selected positive and negative stats. Upload or paste a Riven screenshot for local Tesseract OCR, then edit the detected weapon, attributes, and values before analysis. OCR needs an HTTP-served page because Tesseract uses Worker/WASM assets; use `npm start` or the deployed site. The analysis mode also shows the matching stat tables below, while the separate **Query attribute values** view can inspect any rank and attribute setup without changing the analysis.
+- **Riven calculator**: normal and spliced stat ranges by weapon type, Riven Mod rank, and stat count, with the fixed 1.20x disposition; the analysis follows the actual selected positive and negative stats. Upload or paste a Riven screenshot for local Tesseract OCR, then edit the detected weapon, attributes, and values before analysis. OCR needs an HTTP-served page because Tesseract uses Worker/WASM assets; use `npm start` or the deployed site. The analysis mode also shows the matching stat tables below, while the separate **Query attribute values** view can inspect any rank and attribute setup without changing the analysis. The **Riven trade data** view reads DE's weekly Riven market dataset and provides search, weapon-type, reroll-state, sorting, sample heat, and average/median/min/max platinum prices.
 - **Glyph Archive**: browse 1,723 official glyphs, search by name, promo code, or channel, filter by price type and channel, then open a detail view with channel and copyable codes. Images are served from Warframe Public Export and the game cache.
 - **Drop Table**: search 2,900 items by Chinese or English name and see every known source, real drop rate, rarity, and mod/resource drop chance. Hover a rate to see the source chance and item chance separately. Data comes from DE's official drop-table page and names are localized with the game localization table.
 - **Readable fissures**: normal fissures, Steel Path fissures, and Void Storms are sorted by era: Lith, Meso, Neo, Axi, Requiem, Omnia.
@@ -120,10 +121,10 @@ The optional repository variable `WF_NEXUS_API_BASE` configures the external API
 
 ## Usage
 
-- Use the top navigation for **Home**, **Worldstate**, **Arbitration Schedule**, **Riven Calculator**, **Glyph Archive**, and **Drop Table**.
+- Use the top navigation for **Home**, **To-do List**, **Worldstate**, **Arbitration Schedule**, **Riven Calculator**, **Glyph Archive**, and **Drop Table**.
 - Use the language and theme switches in the header. Preferences are stored locally.
-- On the **Riven Calculator**, upload, drop, or paste a screenshot; local OCR fills the weapon, stats, and values. The analysis uses the actual selected positive and negative stats, and the separate **Query attribute values** view can inspect other rank/stat combinations without changing the analysis.
-- On **Worldstate**, use **Customize layout** to drag modules into a new order. Other modules animate out of the way while you hold the drag; modules on the page can be dragged directly while the editor is open. Use the width menu to resize each module, or press Alt + ↑/↓ with focus. Dragging near the top or bottom edge scrolls the page gradually. Countdowns update each minute, data refreshes every five minutes, and **Refresh data** requests a fresh response.
+- On the **Riven Calculator**, upload, drop, or paste a screenshot; local OCR fills the weapon, stats, and values. The analysis uses the actual selected positive and negative stats, and the separate **Query attribute values** view can inspect other rank/stat combinations without changing the analysis. Switch to **Riven trade data** for the weekly global market snapshot.
+- On **Worldstate**, use **Customize layout** to drag modules into a new order, including the six bounty boards. Other modules animate out of the way while you hold the drag; modules on the page can be dragged directly while the editor is open. Use the width menu to resize each module, or press Alt + ↑/↓ with focus. Dragging near the top or bottom edge scrolls the page gradually. Countdowns update each minute, data refreshes every five minutes, and **Refresh data** requests a fresh response.
 - The Circuit shows this week's three normal Warframes and five Steel Path Incarnon weapons, with full rotation dialogs; the Steel Path module shows the eight-item weekly shop rotation and six daily incursions.
 - Fissure modules are ordered by era, then by remaining time within the same era.
 - On **Arbitration Schedule**, change the date range and filter by mission type or enemy faction; mission type and faction badges stay inline with the node.
@@ -200,7 +201,7 @@ npm ci
 npm test
 ```
 
-The Node test suite covers normalization, arbitration selection, localization, bilingual copy consistency, term mappings, fissure ordering, Riven scanning, Riven calculations, glyph data integrity, and drop-table data integrity/localization.
+The Node test suite covers normalization, deterministic bounty generation, arbitration selection, localization, bilingual copy consistency, term mappings, fissure ordering, Riven scanning, Riven calculations, Riven trade parsing, glyph data integrity, and drop-table data integrity/localization.
 
 ### Local build smoke test
 
@@ -212,7 +213,7 @@ Then serve `docs/` through a static server and verify the main routes.
 
 ## Release
 
-The current release is **v1.0.3**.
+The current release is **v1.1.0**.
 
 1. Run `npm test`.
 2. Refresh `npm run build:drops`, then build `docs/`.

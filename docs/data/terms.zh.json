@@ -11924,7 +11924,8 @@
     "prisma veritux": "棱晶·真理巨剑",
     "basilisk fighter decoration": "蛇妖战机装饰",
     "cutter fighter decoration": "切割战机装饰",
-    "flak fighter decoration": "高炮战机装饰"
+    "flak fighter decoration": "高炮战机装饰",
+    "customize a piece of equipments colours": "自定义一件装备的颜色。"
   },
   "templates": {
     "<timer> chemistry resets in |time|": {

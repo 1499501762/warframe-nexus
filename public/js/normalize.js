@@ -405,14 +405,22 @@ function normalizeBounties(raw, now) {
         });
       }
     }
-    const expiry = jobs
+    const jobExpiry = jobs
       .map((job) => toDate(job.expiry))
       .filter(Boolean)
-      .sort((a, b) => a - b)[0];
+      .sort((a, b) => b - a)[0];
+    const entryExpiry = entries
+      .filter((entry) => isActive({ activation: entry.activation, expiry: entry.expiry }, now))
+      .map((entry) => toDate(entry.expiry))
+      .filter(Boolean)
+      .sort((a, b) => b - a)[0];
+    const end = jobExpiry || entryExpiry;
+    const seedEntry = entries.find((entry) => Number.isFinite(Number(entry.seed)));
     return {
       ...region,
       jobs,
-      end: expiry ? expiry.toISOString() : null,
+      end: end ? end.toISOString() : null,
+      seed: seedEntry ? Number(seedEntry.seed) : null,
     };
   });
 }

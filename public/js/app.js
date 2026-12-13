@@ -6,6 +6,7 @@ import { normalizeWorldstate } from './normalize.js';
 import { parseArbitrationCsv } from './arbitration.js';
 import { icon } from './icons.js';
 import { renderHome } from './pages/home.js';
+import { createTodoPage } from './pages/todo.js';
 import { createLivePage } from './pages/live.js';
 import { createArbitrationPage } from './pages/arbitration.js';
 import { createRivenPage } from './pages/riven.js';
@@ -260,6 +261,47 @@ function renderRoute(options = {}) {
   }
 
   updateNav(feature.id);
+
+  if (feature.id === 'todo') {
+    const token = state.renderToken;
+    const key = dataKey(state.lang, state.region);
+    const cached = state.data.get(key);
+    let page;
+    const refreshTodoModel = async () => {
+      const { raw, meta } = await loadWorldstate(state.lang, { region: state.region });
+      if (token !== state.renderToken || state.page !== page) {
+        throw new Error('Todo page is no longer active');
+      }
+      const model = normalizeWorldstate(raw, new Date(), { arbitrationSchedule: state.arbitration });
+      state.data.set(key, { model, meta, fetchedAt: Date.now() });
+      return { model, meta };
+    };
+    page = createTodoPage({
+      i18n: state.i18n,
+      loc: state.loc,
+      model: cached?.model || null,
+      meta: cached?.meta || null,
+      error: cached?.model ? null : (cached?.error || null),
+      onRefresh: refreshTodoModel,
+    });
+    state.page = page;
+    setRouteView(page.node, { focus: false });
+    setDocumentMeta(state.i18n.t('todo.title'), state.i18n.t('feature.todo.desc'));
+    state.pendingSection = null;
+    if (cached?.model) {
+      focusMain();
+      return;
+    }
+    refreshTodoModel().then(({ model, meta }) => {
+      if (token !== state.renderToken || state.page !== page) return;
+      page.update({ model, meta, error: null });
+      focusMain();
+    }).catch((error) => {
+      if (token !== state.renderToken || state.page !== page) return;
+      page.update({ error: error?.message || 'Network error' });
+    });
+    return;
+  }
 
   if (feature.id === 'arbitration') {
     const token = state.renderToken;

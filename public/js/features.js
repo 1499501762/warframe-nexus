@@ -1,4 +1,5 @@
 export const FEATURES = [
+  { id: 'todo', path: 'todo', icon: 'todo', available: true },
   { id: 'live', path: 'live', icon: 'live', available: true },
   { id: 'arbitration', path: 'arbitration', icon: 'arbitration', available: true },
   { id: 'riven', path: 'riven', icon: 'riven', available: true },
