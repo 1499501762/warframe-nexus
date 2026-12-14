@@ -24,6 +24,7 @@ import {
 } from '../riven.js';
 import {
   fetchRivenTradeData,
+  isCompanionTradeWeapon,
   RIVEN_TRADE_TYPE_KEYS,
   RIVEN_TRADE_WEAPON_ZH,
   RIVEN_TRADE_URL,
@@ -722,6 +723,10 @@ export function createRivenPage({ i18n }) {
       value: itemType,
       text: tradeTypeLabel(i18n, itemType),
     })),
+    el('option', {
+      value: 'companion',
+      text: i18n.t('riven.trade.companionType'),
+    }),
   );
   const tradeReroll = el('select', { id: 'riven-trade-reroll', class: 'riven-select' },
     el('option', { value: 'all', text: i18n.t('riven.trade.allStates') }),
@@ -830,7 +835,11 @@ export function createRivenPage({ i18n }) {
   function tradeFilteredRows() {
     const query = tradeFilters.query.trim().toLocaleLowerCase(i18n.locale);
     const filtered = tradeState.rows.filter((row) => {
-      if (tradeFilters.type !== 'all' && row.itemType !== tradeFilters.type) return false;
+      if (tradeFilters.type === 'companion') {
+        if (!isCompanionTradeWeapon(row.compatibility)) return false;
+      } else if (tradeFilters.type !== 'all' && row.itemType !== tradeFilters.type) {
+        return false;
+      }
       if (tradeFilters.rerolled !== 'all' && row.rerolled !== (tradeFilters.rerolled === 'yes')) return false;
       if (!query) return true;
       const haystack = [

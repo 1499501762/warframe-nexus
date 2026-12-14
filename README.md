@@ -24,11 +24,11 @@ English | [中文](README.zh.md)
 ## Features
 
 - **Minimal home page**: centered title, social links, and square tool cards linking to every available page.
-- **To-do list**: daily, weekly, and limited tasks with reset countdowns; completed and hidden items persist locally, new task cycles restore automatically, and hidden items can be reviewed and restored.
+- **To-do list**: daily, weekly, and limited tasks with reset countdowns, including Catulast's weekly shop and other limited vendors; completed and hidden items persist locally, new task cycles restore automatically, and hidden items can be reviewed and restored.
 - **Worldstate**: world cycle timers, daily and weekly reset countdowns, Darvo's Deal, Void Trader, Nightwave, arbitration, alerts, invasions, current events, Sortie, Archon Hunt, The Circuit (normal Warframes and Steel Path Incarnon weapons), the Steel Path weekly shop and daily incursions, Deep and Temporal Archimedea, Sentient Anomalies, and three fissure modules. Six bounty modules cover Cetus, Fortuna, the Necralisk, Zariman, Sanctum Anatomica, and Höllvania with localized objectives, enemy factions, mission types, allies, and refresh countdowns. Event cards show the event name, remaining time, and progress bar.
 - **Global and China servers**: a capsule switch beside the Worldstate title loads the international feed or the China Tencent feed; the choice is saved locally.
 - **Arbitration schedule**: current and next arbitration, a local-time grouped schedule, 1/3/7/30/90-day views, mission-type and enemy-faction filters, and inline type/faction badges.
-- **Riven calculator**: normal and spliced stat ranges by weapon type, Riven Mod rank, and stat count, with the fixed 1.20x disposition; the analysis follows the actual selected positive and negative stats. Upload or paste a Riven screenshot for local Tesseract OCR, then edit the detected weapon, attributes, and values before analysis. OCR needs an HTTP-served page because Tesseract uses Worker/WASM assets; use `npm start` or the deployed site. The analysis mode also shows the matching stat tables below, while the separate **Query attribute values** view can inspect any rank and attribute setup without changing the analysis. The **Riven trade data** view reads DE's weekly Riven market dataset and provides search, weapon-type, reroll-state, sorting, sample heat, and average/median/min/max platinum prices.
+- **Riven calculator**: normal and spliced stat ranges by weapon type, Riven Mod rank, and stat count, with the fixed 1.20x disposition; the analysis follows the actual selected positive and negative stats. Upload or paste a Riven screenshot for local Tesseract OCR, then edit the detected weapon, attributes, and values before analysis. OCR needs an HTTP-served page because Tesseract uses Worker/WASM assets; use `npm start` or the deployed site. The analysis mode also shows the matching stat tables below, while the separate **Query attribute values** view can inspect any rank and attribute setup without changing the analysis. The **Riven trade data** view reads DE's weekly Riven market dataset and provides search, weapon-type, companion-weapon grouping, reroll-state, sorting, sample heat, and average/median/min/max platinum prices.
 - **Glyph Archive**: browse 1,723 official glyphs, search by name, promo code, or channel, filter by price type and channel, then open a detail view with channel and copyable codes. Images are served from Warframe Public Export and the game cache.
 - **Drop Table**: search 2,900 items by Chinese or English name and see every known source, real drop rate, rarity, and mod/resource drop chance. Hover a rate to see the source chance and item chance separately. Data comes from DE's official drop-table page and names are localized with the game localization table.
 - **Readable fissures**: normal fissures, Steel Path fissures, and Void Storms are sorted by era: Lith, Meso, Neo, Axi, Requiem, Omnia.
@@ -213,7 +213,7 @@ Then serve `docs/` through a static server and verify the main routes.
 
 ## Release
 
-The current release is **v1.1.0**.
+The current release is **v1.1.1**.
 
 1. Run `npm test`.
 2. Refresh `npm run build:drops`, then build `docs/`.

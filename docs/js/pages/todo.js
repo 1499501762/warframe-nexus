@@ -331,6 +331,14 @@ function buildTasks(model, i18n, loc) {
   });
 
   add({
+    id: 'catulast:store',
+    type: 'limited',
+    title: i18n.t('todo.catulast'),
+    end: weeklyReset,
+    order: 65,
+  });
+
+  add({
     id: 'acrithis:daily',
     type: 'limited',
     title: i18n.t('todo.acrithisDaily'),
@@ -425,7 +433,12 @@ function taskTable({
         el('th', {
           scope: 'row',
           attrs: { 'data-label': i18n.t('todo.col.task') },
-        }, el('span', { text: task.title })),
+        }, el('span', { class: 'todo-card-title' },
+          el('span', { class: 'todo-card-title__type' },
+            badge(typeLabel(i18n, task.type), task.type === 'daily' ? 'gold' : task.type === 'weekly' ? 'blue' : 'muted'),
+          ),
+          el('span', { text: task.title }),
+        )),
         el('td', {
           class: 'todo-table__expiry',
           attrs: { 'data-label': i18n.t('todo.col.expires') },
@@ -436,27 +449,27 @@ function taskTable({
           hidden
             ? el('button', {
               type: 'button',
-              class: 'button button--ghost todo-action-button',
+              class: 'button button--ghost todo-action-button todo-action-single',
               text: i18n.t('todo.unhide'),
               onclick: () => onUnhide(task.id),
             })
             : (completed
               ? el('button', {
                 type: 'button',
-                class: 'button button--ghost todo-action-button',
+                class: 'button button--ghost todo-action-button todo-action-single',
                 text: i18n.t('todo.undo'),
                 onclick: () => onUndo(task),
               })
               : el('div', { class: 'todo-row-actions' },
                 el('button', {
                   type: 'button',
-                  class: 'button button--primary todo-action-button',
+                  class: 'button button--primary todo-action-button todo-done-button',
                   text: i18n.t('todo.done'),
                   onclick: () => onDone(task),
                 }),
                 el('button', {
                   type: 'button',
-                  class: 'button button--ghost todo-action-button',
+                  class: 'button button--ghost todo-action-button todo-hide-button',
                   text: i18n.t('todo.hide'),
                   onclick: () => onHide(task.id),
                 }),

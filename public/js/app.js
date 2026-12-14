@@ -38,6 +38,7 @@ const state = {
   route: null,
   loading: false,
   data: new Map(),
+  raw: new Map(),
   arbitration: null,
   pendingSection: null,
   renderToken: 0,
@@ -553,15 +554,27 @@ async function refreshLive(manual = false, renderToken = state.renderToken) {
   state.loading = true;
   state.page?.setLoading(true);
   try {
-    const [{ raw, meta }, arbitrationSchedule] = await Promise.all([
-      loadWorldstate(lang, { fresh: manual, region }),
-      loadArbitrationData(),
-    ]);
+    const cacheKey = dataKey(lang, region);
+    const arbitrationPromise = state.arbitration ? null : loadArbitrationData();
+    const { raw, meta } = await loadWorldstate(lang, { fresh: manual, region });
     if (renderToken !== state.renderToken || lang !== state.lang || region !== state.region) return;
-    const model = normalizeWorldstate(raw, new Date(), { arbitrationSchedule });
+    state.raw.set(cacheKey, raw);
+    const model = normalizeWorldstate(raw, new Date(), { arbitrationSchedule: state.arbitration });
     state.refreshFailures = 0;
-    state.data.set(dataKey(lang, region), { model, meta, fetchedAt: Date.now() });
+    state.data.set(cacheKey, { model, meta, fetchedAt: Date.now() });
     state.page?.update({ model, meta, error: null, loading: false });
+    arbitrationPromise?.then((arbitrationSchedule) => {
+      if (!arbitrationSchedule
+        || renderToken !== state.renderToken
+        || lang !== state.lang
+        || region !== state.region) return;
+      const latestRaw = state.raw.get(cacheKey);
+      const latest = state.data.get(cacheKey);
+      if (!latestRaw || !latest) return;
+      const refreshed = normalizeWorldstate(latestRaw, new Date(), { arbitrationSchedule });
+      state.data.set(cacheKey, { ...latest, model: refreshed });
+      state.page?.update({ model: refreshed });
+    }).catch(() => {});
     if (state.pendingSection) {
       requestAnimationFrame(() => {
         scrollToSection(state.pendingSection);

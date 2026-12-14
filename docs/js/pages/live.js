@@ -1215,13 +1215,15 @@ function renderSteelPathIncursions(model, i18n, loc) {
     jobs.length
       ? el('ul', { class: 'steel-path-list steel-path-list--incursions' }, jobs.slice(0, 6).map((job) => el('li', {},
         el('span', { class: 'steel-path-item__name', text: job.name }),
-        job.type ? badge(job.type, 'blue') : null,
-        job.faction
-          ? factionMark(loc, resolveZarimanFaction(model, { faction: job.faction, factionKey: job.factionKey }, job.name), {
-            className: 'badge badge--muted',
-            node: job.name,
-          })
-          : null,
+        el('span', { class: 'steel-path-item__badges' },
+          job.type ? badge(job.type, 'blue') : null,
+          job.faction
+            ? factionMark(loc, resolveZarimanFaction(model, { faction: job.faction, factionKey: job.factionKey }, job.name), {
+              className: 'badge badge--muted',
+              node: job.name,
+            })
+            : null,
+        ),
       )))
       : emptyState(i18n.t('steelPath.incursionEmpty')),
   );

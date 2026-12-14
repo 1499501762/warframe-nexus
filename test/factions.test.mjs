@@ -36,3 +36,8 @@ test('Tau factions select their own icons', () => {
   assert.equal(factionSlug({ factionKey: 'FC_TAU_SENTIENT', faction: 'Fornax Drowners' }), 'drowners');
   assert.equal(factionSlug({ factionKey: 'FC_DAZANNAH', faction: 'Sump Dazannah' }), 'dazannah');
 });
+
+test('The Murmur resolves to the Murmur icon', () => {
+  assert.equal(factionSlug({ faction: 'The Murmur' }), 'murmur');
+  assert.equal(factionSlug({ factionKey: 'FC_MURMUR', faction: 'The Murmur' }), 'murmur');
+});

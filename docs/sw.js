@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'wf-nexus-shell-v5';
-const DATA_CACHE = 'wf-nexus-data-v5';
+const SHELL_CACHE = 'wf-nexus-shell-v6';
+const DATA_CACHE = 'wf-nexus-data-v6';
 const SCOPE = self.registration.scope;
 
 function scoped(path) {

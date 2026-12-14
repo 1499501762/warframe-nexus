@@ -35,6 +35,35 @@ export const RIVEN_TRADE_WEAPON_ZH = Object.freeze({
   Vulklok: '金工火枪',
 });
 
+export const RIVEN_TRADE_COMPANION_WEAPONS = Object.freeze([
+  'Artax',
+  'Burst Laser',
+  'Cryotra',
+  'Deconstructor',
+  'Deth Machine Rifle',
+  'Helstrum',
+  'Laser Rifle',
+  'Multron',
+  'Stinger',
+  'Sweeper',
+  'Tazicor',
+  'Verglas',
+  'Verglas Prime',
+  'Vulcax',
+  'Vulklok',
+  'Batoten',
+  'Lacerten',
+  'Akaten',
+]);
+
+const RIVEN_TRADE_COMPANION_SET = new Set(
+  RIVEN_TRADE_COMPANION_WEAPONS.map((name) => name.toLowerCase()),
+);
+
+export function isCompanionTradeWeapon(value) {
+  return RIVEN_TRADE_COMPANION_SET.has(String(value ?? '').trim().toLowerCase());
+}
+
 function readSingleQuoted(source, start) {
   let value = '';
   let index = start + 1;

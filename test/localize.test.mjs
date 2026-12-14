@@ -163,3 +163,7 @@ test('worldstate event names resolve from the official per-event groups', () => 
   assert.equal(loc.text('Operation: Buried Debts'), '\u884c\u52a8\u4ee3\u53f7\uff1a\u96ea\u85cf\u7684\u6069\u6028');
   assert.equal(loc.text('Thermia Fractures Sealed'), 'Thermia Fractures Sealed');
 });
+
+test('endless anomaly bounty uses the official Chinese title', () => {
+  assert.equal(loc.bountyType('Anomaly Retrieval (Endless)'), '古物猎人（无尽）');
+});

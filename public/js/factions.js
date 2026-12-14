@@ -27,6 +27,7 @@ const FACTION_SLUGS = {
   narmer: 'narmer',
   合一众: 'narmer',
   murmur: 'murmur',
+  'the murmur': 'murmur',
   低语者: 'murmur',
   sentient: 'sentient',
   'tau sentient': 'drowners',

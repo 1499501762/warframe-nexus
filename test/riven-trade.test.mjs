@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   fetchRivenTradeData,
+  isCompanionTradeWeapon,
   parseRivenTradeData,
+  RIVEN_TRADE_COMPANION_WEAPONS,
   RIVEN_TRADE_WEAPON_ZH,
   RIVEN_TRADE_TYPE_KEYS,
   rivenTradeJsonText,
@@ -74,6 +76,16 @@ test('companion weapon names in trade data have official Chinese names', () => {
 test('Riven trade parser rejects non-array payloads', () => {
   assert.throws(() => parseRivenTradeData('{}'), /must be an array/);
   assert.throws(() => parseRivenTradeData('not data'), /Invalid Riven trade data/);
+});
+
+test('companion Riven filter covers the 18 companion weapons without replacing base types', () => {
+  assert.equal(RIVEN_TRADE_COMPANION_WEAPONS.length, 18);
+  for (const name of RIVEN_TRADE_COMPANION_WEAPONS) {
+    assert.equal(isCompanionTradeWeapon(name), true, name);
+    assert.ok(RIVEN_TRADE_WEAPON_ZH[name], name);
+  }
+  assert.equal(isCompanionTradeWeapon('Verglas'), true);
+  assert.equal(isCompanionTradeWeapon('Vinquibus (Melee)'), false);
 });
 
 test('Riven trade fetch uses Last-Modified and validates rows', async () => {

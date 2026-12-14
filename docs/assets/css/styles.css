@@ -3114,16 +3114,23 @@ body.layout-editing {
 .steel-path-list--incursions li {
   align-items: center;
   justify-content: flex-start;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.35rem;
 }
 
 .steel-path-list--incursions .steel-path-item__name {
-  flex: 1 1 8rem;
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.steel-path-item__badges {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
 }
 
 .steel-path-list--incursions .badge {
@@ -3133,6 +3140,40 @@ body.layout-editing {
 
 .steel-path-list--incursions .faction-mark__text {
   display: inline;
+}
+
+@container (max-width: 22rem) {
+  .steel-path-list--incursions .faction-mark__text {
+    display: none;
+  }
+}
+
+@container (max-width: 18rem) {
+  .steel-path-list--incursions li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  .steel-path-list--incursions .steel-path-item__name {
+    grid-column: 1;
+    grid-row: 1;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .steel-path-list--incursions .steel-path-item__badges {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.3rem;
+  }
+
+  .steel-path-list--incursions .faction-mark__text {
+    display: inline;
+  }
 }
 
 .steel-path-item__name {
@@ -3932,7 +3973,7 @@ html[data-theme="dark"] {
   padding: 0.65rem 0.75rem;
   border-bottom: 1px solid var(--border);
   text-align: start;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .todo-table thead th {
@@ -3966,6 +4007,18 @@ html[data-theme="dark"] {
 .todo-table tbody th {
   font-size: 0.82rem;
   font-weight: 700;
+}
+
+.todo-card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.todo-card-title__type {
+  display: none;
 }
 
 .todo-table tbody tr:last-child th,
@@ -4029,7 +4082,7 @@ html[data-theme="dark"] {
   }
 }
 
-@container (max-width: 32rem) {
+@container (max-width: 40rem) {
   .todo-table {
     display: block;
     min-width: 0;
@@ -4073,11 +4126,12 @@ html[data-theme="dark"] {
     width: auto;
   }
 
-  .todo-table tbody td:nth-child(1) {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-    align-self: center;
+  .todo-table tbody td:nth-child(1):not(.todo-table__empty) {
+    display: none;
+  }
+
+  .todo-card-title__type {
+    display: inline-flex;
   }
 
   .todo-table tbody td:nth-child(3) {
@@ -4087,6 +4141,21 @@ html[data-theme="dark"] {
   }
 
   .todo-table tbody td:nth-child(4) {
+    display: contents;
+  }
+
+  .todo-row-actions {
+    display: contents;
+  }
+
+  .todo-done-button {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .todo-hide-button,
+  .todo-action-single {
     grid-column: 2;
     grid-row: 2;
     justify-self: end;
@@ -4095,6 +4164,7 @@ html[data-theme="dark"] {
   .todo-table tbody .todo-table__empty {
     grid-column: 1 / -1;
     grid-row: 1;
+    justify-self: stretch;
     padding: 1rem 0;
     text-align: start;
   }
@@ -7217,9 +7287,6 @@ html[data-theme="dark"] {
 }
 
 .drops-meta a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
   color: var(--text-muted);
   text-underline-offset: 2px;
 }

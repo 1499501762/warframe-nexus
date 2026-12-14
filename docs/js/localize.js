@@ -26,6 +26,7 @@ const REGION_ALIASES = new Map([
 
 const BOUNTY_TYPE_OVERRIDES = new Map([
   ['sabotage bounty', '破坏原型机'],
+  ['anomaly retrieval (endless)', '古物猎人（无尽）'],
 ]);
 
 export function createLocalizer(lang, terms) {
