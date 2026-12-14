@@ -213,7 +213,7 @@ npm run build:pages
 
 ## 发布
 
-当前版本为 **v1.1.1**。
+当前版本为 **v1.1.2**。
 
 1. 运行 `npm test`。
 2. 刷新 `npm run build:drops`，然后构建 `docs/`。

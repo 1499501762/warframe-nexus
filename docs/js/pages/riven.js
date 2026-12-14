@@ -396,8 +396,12 @@ export function createRivenPage({ i18n }) {
           roll,
           negative,
         });
-        const minValue = formatRivenValue(tag, range.min, i18n.lang);
-        const maxValue = formatRivenValue(tag, range.max, i18n.lang);
+        let minValue = formatRivenValue(tag, range.min, i18n.lang);
+        let maxValue = formatRivenValue(tag, range.max, i18n.lang);
+        if (statMeta(tag)?.kind === 'multiplier'
+          && rivenDisplayNumber(tag, range.min) > rivenDisplayNumber(tag, range.max)) {
+          [minValue, maxValue] = [maxValue, minValue];
+        }
         const averageValue = formatRivenValue(tag, range.current, i18n.lang);
         const minLabel = i18n.t('riven.min');
         const maxLabel = i18n.t('riven.max');

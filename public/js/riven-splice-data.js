@@ -1,4 +1,4 @@
-// September 2026 Riven Splicer attributes.
+// Current Riven Splicer attributes.
 // Base coefficients and name parts: Warframe wiki, Riven Mods § Spliced Values.
 export const RIVEN_SPLICE_META = {
   SpliceAmmoEfficiency: { key: 'ammoEfficiency', kind: 'percent', negative: false, spliced: true },
@@ -29,12 +29,12 @@ export const RIVEN_SPLICE_NAME_PARTS = {
   SpliceFactionScaldra: { prefix: 'exsi', suffix: 'llo' },
   SpliceFactionTechrot: { prefix: 'muti', suffix: 'gia' },
   SpliceGasDamage: { prefix: 'cali', suffix: 'fel' },
-  SpliceHeavyAttackWindup: { prefix: 'veri', suffix: 'lus' },
+  SpliceHeavyAttackWindup: { prefix: 'uti', suffix: 'tia' },
   SpliceMagneticDamage: { prefix: 'magni', suffix: 'bra' },
-  SpliceMeleeHeavyDamage: { prefix: 'robi', suffix: 'ndo' },
+  SpliceMeleeHeavyDamage: { prefix: 'tori', suffix: 'bo' },
   SpliceParryAngle: { prefix: 'defi', suffix: 'so' },
   SpliceRadiationDamage: { prefix: 'radi', suffix: 'lo' },
-  SpliceReloadHolstered: { prefix: 'auxi', suffix: 'rro' },
+  SpliceReloadHolstered: { prefix: 'parci', suffix: 'pia' },
   SpliceSlamDamage: { prefix: 'proci', suffix: 'lam' },
   SpliceStatusDamage: { prefix: 'plaga', suffix: 'mna' },
   SpliceViralDamage: { prefix: 'cari', suffix: 'sco' },

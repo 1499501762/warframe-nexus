@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RIVEN_DISPOSITION, RIVEN_STAT_META, RIVEN_TYPES } from '../public/js/riven-data.js';
-import { RIVEN_SPLICE_META, RIVEN_SPLICE_TYPES } from '../public/js/riven-splice-data.js';
+import {
+  RIVEN_SPLICE_META,
+  RIVEN_SPLICE_NAME_PARTS,
+  RIVEN_SPLICE_TYPES,
+} from '../public/js/riven-splice-data.js';
 import {
   formatRivenValue,
   rivenNameFromStats,
@@ -53,6 +57,56 @@ test('Rifle damage and negative critical chance match the wiki range', () => {
   });
   close(negative, -1.214926);
   assert.equal(formatRivenValue('WeaponCritChanceMod', negative), '-121.5%');
+});
+
+test('Physical damage Rivens use the Update 45 1.5x range for every weapon type', () => {
+  const physicalTags = [
+    'WeaponArmorPiercingDamageMod',
+    'WeaponImpactDamageMod',
+    'WeaponSlashDamageMod',
+  ];
+  for (const type of Object.keys(RIVEN_TYPES)) {
+    for (const tag of physicalTags) {
+      assert.equal(RIVEN_TYPES[type][tag], 0.02, `${type} ${tag}`);
+      const range = rivenRange(RIVEN_TYPES[type][tag], {
+        rank: 8,
+        buffs: 3,
+        curses: 1,
+        roll: 1,
+      });
+      close(range.min, 1.8225);
+      close(range.max, 2.2275);
+      assert.equal(formatRivenValue(tag, range.min), '+182.2%');
+      assert.equal(formatRivenValue(tag, range.max), '+222.8%');
+    }
+  }
+});
+
+test('Melee initial combo matches the wiki range for every stat layout', () => {
+  const base = RIVEN_TYPES.melee.WeaponMeleeComboInitialBonusMod;
+  const cases = [
+    [{ buffs: 3, curses: 1 }, '+24.8', '+30.3'],
+    [{ buffs: 2, curses: 1 }, '+32.7', '+40.0'],
+    [{ buffs: 3, curses: 0 }, '+19.8', '+24.2'],
+    [{ buffs: 2, curses: 0 }, '+26.1', '+32.0'],
+  ];
+  for (const [counts, wantMin, wantMax] of cases) {
+    const range = rivenRange(base, { rank: 8, ...counts, roll: 1 });
+    assert.equal(formatRivenValue('WeaponMeleeComboInitialBonusMod', range.min), wantMin);
+    assert.equal(formatRivenValue('WeaponMeleeComboInitialBonusMod', range.max), wantMax);
+  }
+});
+
+test('Archgun Rivens include all three faction-damage attributes', () => {
+  assert.equal(RIVEN_TYPES.archgun.WeaponFactionDamageCorpus, 0.005);
+  assert.equal(RIVEN_TYPES.archgun.WeaponFactionDamageGrineer, 0.005);
+  assert.equal(RIVEN_TYPES.archgun.WeaponFactionDamageInfested, 0.005);
+});
+
+test('Spliced Riven name parts follow the current wiki', () => {
+  assert.deepEqual(RIVEN_SPLICE_NAME_PARTS.SpliceHeavyAttackWindup, { prefix: 'uti', suffix: 'tia' });
+  assert.deepEqual(RIVEN_SPLICE_NAME_PARTS.SpliceMeleeHeavyDamage, { prefix: 'tori', suffix: 'bo' });
+  assert.deepEqual(RIVEN_SPLICE_NAME_PARTS.SpliceReloadHolstered, { prefix: 'parci', suffix: 'pia' });
 });
 
 test('Shotgun Rivens support the Zoom stat', () => {
