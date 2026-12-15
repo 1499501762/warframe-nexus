@@ -229,6 +229,12 @@ export const RIVEN_TYPES = {
 
 export const RIVEN_TYPE_ORDER = ['rifle', 'shotgun', 'pistol', 'kitgun', 'melee', 'zaw', 'archgun'];
 
+// The analysis form cannot reliably distinguish Kitguns or Zaws from their
+// primary/secondary or melee variants, so those internal types are reserved
+// for the value table and trade data.
+export const RIVEN_ANALYSIS_TYPE_ORDER = RIVEN_TYPE_ORDER
+  .filter((type) => type !== 'kitgun' && type !== 'zaw');
+
 export const RIVEN_NAME_PARTS = {
   'WeaponArmorPiercingDamageMod': { prefix: 'insi', suffix: 'cak' },
   'WeaponCritChanceMod': { prefix: 'crita', suffix: 'cron' },

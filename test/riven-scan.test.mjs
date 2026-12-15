@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inferRivenType, normalizeScanEntries, parseRivenScan } from '../public/js/riven-scan.js';
-import { findRivenWeapon } from '../public/js/riven-weapons.js';
-import { RIVEN_STAT_META, RIVEN_TYPES, RIVEN_TYPE_ORDER } from '../public/js/riven-data.js';
+import { findRivenWeapon, RIVEN_WEAPONS } from '../public/js/riven-weapons.js';
+import { RIVEN_TRADE_WEAPON_ZH } from '../public/js/riven-trade.js';
+import {
+  RIVEN_ANALYSIS_TYPE_ORDER,
+  RIVEN_STAT_META,
+  RIVEN_TYPES,
+  RIVEN_TYPE_ORDER,
+} from '../public/js/riven-data.js';
 import { RIVEN_SPLICE_META, RIVEN_SPLICE_TYPES } from '../public/js/riven-splice-data.js';
 
 const statTypes = {};
@@ -109,6 +115,118 @@ test('moves disallowed signs into the allowed section', () => {
   const comboPoints = normalize([{ tag: 'WeaponMeleeComboPointsOnHitMod', value: '115%' }], null);
   assert.equal(comboPoints.negative.value, '-115%');
   assert.equal(comboPoints.positive.length, 0);
+});
+
+test('recognizes every trade-only weapon name with its Riven type', () => {
+  const tradeOnly = [
+    ['Akaten', '阿卡腾', 'melee'],
+    ['Artax', '阿塔克斯', 'rifle'],
+    ['Batoten', '巴托腾', 'melee'],
+    ['Burst Laser', '激光点发', 'pistol'],
+    ['Cryotra', '急冻喷枪', 'rifle'],
+    ['Dabormu', '达博姆', 'melee'],
+    ['Deconstructor', '分离', 'melee'],
+    ['Deth Machine Rifle', '死亡机枪', 'rifle'],
+    ['Helstrum', '赫尔斯壮', 'rifle'],
+    ['Lacerten', '莱斯腾', 'melee'],
+    ['Laser Rifle', '激光步枪', 'rifle'],
+    ['Multron', '多连穿甲枪', 'rifle'],
+    ['Rain & Shine', '阴晴', 'melee'],
+    ['Stena-Zix', '斯特纳-齐克斯', 'melee'],
+    ['Stinger', '毒刺', 'rifle'],
+    ['Sweeper', '扫除者', 'shotgun'],
+    ['Tazicor', '泰瑟步枪', 'rifle'],
+    ['Verglas', '冰凇', 'rifle'],
+    ['Verglas Prime', '冰凇 Prime', 'rifle'],
+    ['Vinquibus (Melee)', '制胜者（近战）', 'melee'],
+    ['Vondar', '万噩', 'shotgun'],
+    ['Vulcax', '金工火舌', 'rifle'],
+    ['Vulklok', '金工火枪', 'rifle'],
+  ];
+  for (const [english, chinese, type] of tradeOnly) {
+    assert.equal(findRivenWeapon(english)?.type, type, english);
+    assert.equal(findRivenWeapon(chinese)?.type, type, chinese);
+  }
+});
+
+test('uses melee for Zaw OCR and correct shotgun types', () => {
+  const typeCorrections = {
+    Balla: 'melee',
+    Bubonico: 'shotgun',
+    Convectrix: 'shotgun',
+    Cyath: 'melee',
+    Dehtat: 'melee',
+    Dokrahm: 'melee',
+    Drakgoon: 'shotgun',
+    Kohm: 'shotgun',
+    Kronsh: 'melee',
+    Mewan: 'melee',
+    Ooltha: 'melee',
+    'Plague Keewar': 'melee',
+    'Plague Kripath': 'melee',
+    Rabvee: 'melee',
+    Sepfahn: 'melee',
+    'Tigris Prime': 'shotgun',
+    'Strun Prime': 'shotgun',
+    'Corinth Prime': 'shotgun',
+    'Cedo Prime': 'shotgun',
+    'Astilla Prime': 'shotgun',
+    'Vaykor Hek': 'shotgun',
+    'Sancti Tigris': 'shotgun',
+    'Coda Bubonico': 'shotgun',
+    'Kuva Sobek': 'shotgun',
+    'Kuva Kohm': 'shotgun',
+    'Kuva Hek': 'shotgun',
+    'Kuva Drakgoon': 'shotgun',
+    'Tenet Arca Plasmor': 'shotgun',
+    'MK1-Strun': 'shotgun',
+  };
+  for (const [name, type] of Object.entries(typeCorrections)) {
+    assert.equal(findRivenWeapon(name)?.type, type, name);
+  }
+});
+
+test('OCR weapon data uses real Riven types, not companion categories', () => {
+  const types = new Set(RIVEN_WEAPONS.map((weapon) => weapon.type));
+  assert.deepEqual([...types].sort(), [
+    'archgun', 'kitgun', 'melee', 'pistol', 'rifle', 'shotgun',
+  ]);
+  assert.equal(findRivenWeapon('Verglas')?.type, 'rifle');
+  assert.equal(findRivenWeapon('Burst Laser')?.type, 'pistol');
+  assert.equal(findRivenWeapon('Sweeper')?.type, 'shotgun');
+  assert.equal(findRivenWeapon('Deconstructor')?.type, 'melee');
+  assert.equal(findRivenWeapon('Burst Laser Prime')?.type, 'pistol');
+  assert.equal(findRivenWeapon('Deconstructor Prime')?.type, 'melee');
+  assert.equal(findRivenWeapon('Deth Machine Rifle Prime')?.type, 'rifle');
+  assert.equal(findRivenWeapon('Prime Laser Rifle')?.type, 'rifle');
+  assert.equal(findRivenWeapon('Prisma Burst Laser')?.type, 'pistol');
+  assert.equal(findRivenWeapon('Sweeper Prime')?.type, 'shotgun');
+  for (const name of Object.keys(RIVEN_TRADE_WEAPON_ZH)) {
+    assert.ok(findRivenWeapon(name), name);
+  }
+});
+
+test('the analysis form excludes kitgun and zaw types', () => {
+  assert.deepEqual(RIVEN_ANALYSIS_TYPE_ORDER, [
+    'rifle', 'shotgun', 'pistol', 'melee', 'archgun',
+  ]);
+  assert.equal(RIVEN_TYPE_ORDER.includes('kitgun'), true);
+  assert.equal(RIVEN_TYPE_ORDER.includes('zaw'), true);
+});
+
+test('uses pistol for the six ambiguous kitgun chambers in OCR', () => {
+  const kitguns = [
+    ['Catchmoon', '捕月'],
+    ['Gaze', '凝目'],
+    ['Rattleguts', '响胆'],
+    ['Tombfinger', '墓指'],
+    ['Sporelacer', '孢射'],
+    ['Vermisplicer', '虫置'],
+  ];
+  for (const [english, chinese] of kitguns) {
+    assert.equal(findRivenWeapon(english)?.type, 'pistol', english);
+    assert.equal(findRivenWeapon(chinese)?.type, 'pistol', chinese);
+  }
 });
 
 test('keeps multiplier curses in multiplier form', () => {

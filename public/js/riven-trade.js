@@ -10,27 +10,32 @@ export const RIVEN_TRADE_TYPE_KEYS = Object.freeze({
   'Archgun Riven Mod': 'riven.type.archgun',
 });
 
-// Companion and archwing weapons present in the weekly trade file but not in
-// the player-weapon OCR list. Names are taken from the official localization
-// table; keep the English key in sync with the weekly payload.
+// Trade-only weapon names that are absent from the player-weapon OCR list,
+// including companion/archwing weapons and alternate weapon variants. Names
+// are taken from the official localization table; keep the English keys in
+// sync with the weekly payload.
 export const RIVEN_TRADE_WEAPON_ZH = Object.freeze({
   Akaten: '阿卡腾',
   Artax: '阿塔克斯',
   Batoten: '巴托腾',
   'Burst Laser': '激光点发',
   Cryotra: '急冻喷枪',
+  Dabormu: '达博姆',
   Deconstructor: '分离',
   'Deth Machine Rifle': '死亡机枪',
   Helstrum: '赫尔斯壮',
   Lacerten: '莱斯腾',
   'Laser Rifle': '激光步枪',
   Multron: '多连穿甲枪',
+  'Rain & Shine': '阴晴',
+  'Stena-Zix': '斯特纳-齐克斯',
   Stinger: '毒刺',
   Sweeper: '扫除者',
   Tazicor: '泰瑟步枪',
   Verglas: '冰凇',
   'Verglas Prime': '冰凇 Prime',
   'Vinquibus (Melee)': '制胜者（近战）',
+  Vondar: '万噩',
   Vulcax: '金工火舌',
   Vulklok: '金工火枪',
 });

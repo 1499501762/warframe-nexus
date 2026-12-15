@@ -98,3 +98,15 @@ test('Riven trade fetch uses Last-Modified and validates rows', async () => {
   assert.equal(result.updatedAt.toISOString(), '2026-12-07T01:00:03.000Z');
   assert.equal(RIVEN_TRADE_TYPE_KEYS['Rifle Riven Mod'], 'riven.type.rifle');
 });
+
+test('new Tau weapons in the weekly trade payload use official Chinese names', () => {
+  assert.equal(RIVEN_TRADE_WEAPON_ZH.Dabormu, '达博姆');
+  assert.equal(RIVEN_TRADE_WEAPON_ZH['Rain & Shine'], '阴晴');
+  assert.equal(RIVEN_TRADE_WEAPON_ZH['Stena-Zix'], '斯特纳-齐克斯');
+  assert.equal(RIVEN_TRADE_WEAPON_ZH.Vondar, '万噩');
+});
+
+test('trade data keeps the Kitgun classification separate from OCR', () => {
+  assert.equal(RIVEN_TRADE_TYPE_KEYS['Kitgun Riven Mod'], 'riven.type.kitgun');
+  assert.equal(RIVEN_TRADE_TYPE_KEYS['Zaw Riven Mod'], 'riven.type.zaw');
+});

@@ -1,5 +1,9 @@
 import { el, sectionHeader } from '../dom.js';
-import { RIVEN_TYPES, RIVEN_TYPE_ORDER } from '../riven-data.js';
+import {
+  RIVEN_ANALYSIS_TYPE_ORDER,
+  RIVEN_TYPES,
+  RIVEN_TYPE_ORDER,
+} from '../riven-data.js';
 import { RIVEN_SPLICE_TYPES } from '../riven-splice-data.js';
 import {
   detectRivenType,
@@ -449,7 +453,7 @@ export function createRivenPage({ i18n }) {
       disabled: true,
       hidden: true,
     }),
-    ...RIVEN_TYPE_ORDER.map((type) => el('option', {
+    ...RIVEN_ANALYSIS_TYPE_ORDER.map((type) => el('option', {
       value: type,
       text: i18n.t(TYPE_LABEL_KEYS[type]),
     })),
@@ -1407,15 +1411,15 @@ export function createRivenPage({ i18n }) {
       [i18n.t('riven.type.pistol'), 'pistol'],
       [i18n.t('riven.type.melee'), 'melee'],
       [i18n.t('riven.type.archgun'), 'archgun'],
-      [i18n.t('riven.type.kitgun'), 'kitgun'],
-      [i18n.t('riven.type.zaw'), 'zaw'],
+      [i18n.t('riven.type.kitgun'), 'pistol'],
+      [i18n.t('riven.type.zaw'), 'melee'],
       ['Rifle', 'rifle'],
       ['Shotgun', 'shotgun'],
       ['Pistol', 'pistol'],
       ['Melee', 'melee'],
       ['Archgun', 'archgun'],
-      ['Kitgun', 'kitgun'],
-      ['Zaw', 'zaw'],
+      ['Kitgun', 'pistol'],
+      ['Zaw', 'melee'],
     ];
   }
 
@@ -1435,12 +1439,12 @@ export function createRivenPage({ i18n }) {
   }
 
   function scanStatLabelsAll() {
-    return RIVEN_TYPE_ORDER.flatMap((type) => scanStatLabels(type));
+    return RIVEN_ANALYSIS_TYPE_ORDER.flatMap((type) => scanStatLabels(type));
   }
 
   function scanStatAvailability() {
     const available = {};
-    for (const type of RIVEN_TYPE_ORDER) {
+    for (const type of RIVEN_ANALYSIS_TYPE_ORDER) {
       for (const tag of Object.keys(statsForType(type))) {
         (available[tag] ||= []).push(type);
       }
@@ -1686,7 +1690,14 @@ export function createRivenPage({ i18n }) {
         typeLabels,
       );
       const matchedWeaponRaw = findRivenWeapon(broadResult.weapon);
-      const matchedWeapon = matchedWeaponRaw?.score >= 80 ? matchedWeaponRaw : null;
+      const matchedWeapon = matchedWeaponRaw?.score >= 80
+        ? {
+          ...matchedWeaponRaw,
+          type: matchedWeaponRaw.type === 'kitgun'
+            ? 'pistol'
+            : matchedWeaponRaw.type === 'zaw' ? 'melee' : matchedWeaponRaw.type,
+        }
+        : null;
       const ambiguousTags = ambiguousScanStatTags();
       const statTags = [
         ...broadResult.positive,
@@ -1697,7 +1708,7 @@ export function createRivenPage({ i18n }) {
       const provenType = inferRivenType({
         statTags,
         availableTypes: scanStatAvailability(),
-        typeOrder: RIVEN_TYPE_ORDER,
+        typeOrder: RIVEN_ANALYSIS_TYPE_ORDER,
         preferred: [matchedWeapon?.type, textType, currentType],
       });
       const scanType = provenType || matchedWeapon?.type || textType || currentType;
@@ -1709,7 +1720,7 @@ export function createRivenPage({ i18n }) {
         getMeta: (tag) => statMeta(tag),
         getBase: (tag) => statsForType(scanType)[tag],
       });
-      if (RIVEN_TYPE_ORDER.includes(scanType)) {
+      if (RIVEN_ANALYSIS_TYPE_ORDER.includes(scanType)) {
         analysisType.value = scanType;
         clearTypeWarning();
       }
