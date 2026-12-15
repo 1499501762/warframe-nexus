@@ -213,7 +213,7 @@ Then serve `docs/` through a static server and verify the main routes.
 
 ## Release
 
-The current release is **v1.1.3**.
+The current release is **v1.1.4**.
 
 1. Run `npm test`.
 2. Refresh `npm run build:drops`, then build `docs/`.

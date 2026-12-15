@@ -555,6 +555,7 @@ function bountyRow({
   factions = [],
   tags = [],
   showName = true,
+  footerTag = null,
 }) {
   const tagRow = el('div', { class: 'bounty-item__tags' });
   if (typeTag) tagRow.append(badge(typeTag, 'blue'));
@@ -570,6 +571,9 @@ function bountyRow({
   for (const tag of tags.filter(Boolean)) {
     tagRow.append(badge(tag, 'muted'));
   }
+  const objectiveNode = objective
+    ? el('p', { class: 'bounty-item__objective', text: objective })
+    : null;
   return el('article', { class: 'bounty-item' },
     showName
       ? el('div', { class: 'bounty-item__head' },
@@ -578,7 +582,12 @@ function bountyRow({
       )
       : levelNode,
     tagRow,
-    objective ? el('p', { class: 'bounty-item__objective', text: objective }) : null,
+    footerTag
+      ? el('div', { class: 'bounty-item__footer' },
+        objectiveNode,
+        badge(footerTag, 'muted'),
+      )
+      : objectiveNode,
   );
 }
 
@@ -638,13 +647,13 @@ function renderBountyModule(model, i18n, loc, {
             addSteel: true,
           }),
           factions,
-          tags: [
-            bounty.ally
+          footerTag: key === 'bountyHex'
+            ? (bounty.ally
               ? i18n.t('bounty.ally', {
                 name: loc.text(BOUNTY_ALLY_NAMES[bounty.ally] || ''),
               })
-              : '',
-          ],
+              : i18n.t('bounty.antivirus'))
+            : null,
         }));
       });
     }

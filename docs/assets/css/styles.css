@@ -2015,6 +2015,32 @@ body.layout-editing {
   line-height: 1.5;
 }
 
+.bounty-item__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-height: 1.5rem;
+  margin-inline-end: -5.55rem;
+}
+
+.bounty-item__footer .bounty-item__objective {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.bounty-item__footer > .badge {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+@container (max-width: 18rem) {
+  .bounty-module .bounty-item__footer {
+    margin-inline-end: 0;
+  }
+}
+
 /* Darvo */
 
 .darvo-card {
