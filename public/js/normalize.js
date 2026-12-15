@@ -22,6 +22,7 @@ export const BOUNTY_REGIONS = [
   { key: 'cavia', syndicateKey: 'Cavia', labelKey: 'cycle.labs', localeRegion: '阿尔布雷希特实验室' },
   { key: 'hex', syndicateKey: 'The Hex', labelKey: 'cycle.hollvania', localeRegion: '霍瓦尼亚' },
   { key: 'holdfasts', syndicateKey: 'The Holdfasts', labelKey: 'cycle.zariman', localeRegion: '扎里曼号' },
+  { key: 'fornax', syndicateKey: 'TauFornaxSyndicate', labelKey: 'section.bountyFornax', localeRegion: '熔城' },
 ];
 
 export function toDate(value) {

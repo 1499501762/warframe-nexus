@@ -545,7 +545,7 @@ test('event details normalize rewards, jobs, progress, and locations', () => {
 
 test('bounties keep configured regions and sort rewards by rarity', () => {
   const model = normalizeWorldstate(fixture(), NOW);
-  assert.equal(model.bounties.length, 6);
+  assert.equal(model.bounties.length, 7);
   const ostrons = model.bounties.find((region) => region.key === 'ostrons');
   assert.equal(ostrons.jobs.length, 1);
   assert.equal(ostrons.jobs[0].type, 'Cleanse the Land');

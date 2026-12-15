@@ -20,6 +20,12 @@ import {
   BOUNTY_MANIFESTS,
   BOUNTY_NODES,
 } from '../bounty-data.js';
+import {
+  TAU_FORNAX_CHALLENGES,
+  TAU_FORNAX_LEVELS,
+  TAU_FORNAX_MANIFESTS,
+  TAU_FORNAX_NODES,
+} from '../fornax-bounty-data.js';
 
 const LAYOUT_KEY = 'wf-nexus-worldstate-layout';
 const WIDTH_KEY = 'wf-nexus-worldstate-widths';
@@ -27,7 +33,7 @@ const ADAPTIVE_KEY = 'wf-nexus-worldstate-adaptive';
 const HIDDEN_KEY = 'wf-nexus-worldstate-hidden';
 const COMPLETED_KEY = 'wf-nexus-worldstate-completed';
 const LAYOUT_VERSION_KEY = 'wf-nexus-worldstate-layout-version';
-const LAYOUT_VERSION = '11';
+const LAYOUT_VERSION = '12';
 
 const COMPLETABLE_MODULES = new Set([
   'arbitration', 'sortie', 'archon', 'nightwave', 'circuit',
@@ -43,6 +49,7 @@ const MODULE_DEFS = [
   { key: 'bountyZariman', labelKey: 'section.bountyZariman', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'bountyCavia', labelKey: 'section.bountyCavia', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'bountyHex', labelKey: 'section.bountyHex', span: 'flex', preferred: 4, min: 4, max: 8 },
+  { key: 'bountyFornax', labelKey: 'section.bountyFornax', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'voidTrader', labelKey: 'section.voidTrader', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'alerts', labelKey: 'section.alerts', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'sortie', labelKey: 'section.sortie', span: 'flex', preferred: 4, min: 4, max: 8 },
@@ -89,6 +96,17 @@ const PREVIOUS_DEFAULT_LAYOUT_V10 = [
   'voidTrader', 'darvo', 'sentientAnomaly',
   'alerts', 'invasions',
   'fissuresNormal', 'fissuresSteel', 'fissuresStorm',
+];
+
+const PREVIOUS_DEFAULT_LAYOUT_V11 = [
+  'cycles', 'events',
+  'alerts', 'invasions', 'voidTrader', 'arbitration',
+  'bountyCetus', 'bountySolaris', 'bountyEntrati',
+  'bountyZariman', 'bountyCavia', 'bountyHex',
+  'fissuresNormal', 'fissuresSteel', 'fissuresStorm',
+  'sortie', 'archon', 'nightwave', 'circuit',
+  'steelPathIncursions', 'archimedeaDeep', 'archimedeaTemporal',
+  'steelPathShop', 'darvo', 'sentientAnomaly',
 ];
 
 const LEGACY_DEFAULT_LAYOUT = [
@@ -161,6 +179,7 @@ const DEFAULT_LAYOUT = [
   'alerts', 'invasions', 'voidTrader', 'arbitration',
   'bountyCetus', 'bountySolaris', 'bountyEntrati',
   'bountyZariman', 'bountyCavia', 'bountyHex',
+  'bountyFornax',
   'fissuresNormal', 'fissuresSteel', 'fissuresStorm',
   'sortie', 'archon', 'nightwave', 'circuit',
   'steelPathIncursions', 'archimedeaDeep', 'archimedeaTemporal',
@@ -202,6 +221,7 @@ function loadLayoutOrder() {
     });
     const version = localStorage.getItem(LAYOUT_VERSION_KEY);
     const knownDefaults = [
+      PREVIOUS_DEFAULT_LAYOUT_V11,
       PREVIOUS_DEFAULT_LAYOUT_V10,
       PREVIOUS_DEFAULT_LAYOUT_V9,
       PREVIOUS_DEFAULT_LAYOUT_V8,
@@ -534,6 +554,7 @@ function bountyRow({
   levelNode,
   factions = [],
   tags = [],
+  showName = true,
 }) {
   const tagRow = el('div', { class: 'bounty-item__tags' });
   if (typeTag) tagRow.append(badge(typeTag, 'blue'));
@@ -550,10 +571,12 @@ function bountyRow({
     tagRow.append(badge(tag, 'muted'));
   }
   return el('article', { class: 'bounty-item' },
-    el('div', { class: 'bounty-item__head' },
-      el('h3', { class: 'bounty-item__name', text: name }),
-      levelNode,
-    ),
+    showName
+      ? el('div', { class: 'bounty-item__head' },
+        el('h3', { class: 'bounty-item__name', text: name }),
+        levelNode,
+      )
+      : levelNode,
     tagRow,
     objective ? el('p', { class: 'bounty-item__objective', text: objective }) : null,
   );
@@ -575,7 +598,9 @@ function renderBountyModule(model, i18n, loc, {
     label: factionLabel(labelName),
   });
   const hexFactions = (nodeId) => {
-    if (nodeId === 'SolNode856' || nodeId === 'SolNode851') return [factionTag('scaldra')];
+    if (nodeId === 'SolNode856' || nodeId === 'SolNode851' || nodeId === 'SolNode853') {
+      return [factionTag('scaldra')];
+    }
     if (nodeId === 'SolNode858') return [factionTag('scaldra'), factionTag('techrot')];
     if (nodeId === 'SolNode852' || nodeId === 'SolNode854' || nodeId === 'SolNode850') {
       return [factionTag('techrot')];
@@ -647,6 +672,62 @@ function renderBountyModule(model, i18n, loc, {
   const content = el('div', { class: 'bounty-content' });
   content.append(list);
   const node = section(key, i18n, titleKey, content, { count: rows.length });
+  node.classList.add('bounty-module');
+  if (region?.end) {
+    node.querySelector('.section-heading')?.append(
+      el('span', { class: 'module-countdown' },
+        timeElement(i18n, region.end, 'countdown'),
+      ),
+    );
+  }
+  return node;
+}
+
+const FORNAX_BOUNTY_HUBS = [
+  { manifestKey: 'TauCasinoJobManifest', titleKey: 'bounty.hub.casino' },
+  { manifestKey: 'TauDocksJobManifest', titleKey: 'bounty.hub.docks' },
+  { manifestKey: 'TauJunkyardJobManifest', titleKey: 'bounty.hub.junkyard' },
+];
+
+function renderFornaxBountyModule(model, i18n, loc) {
+  const region = model.bounties?.find((entry) => entry.key === 'fornax');
+  const lang = loc.isZh ? 'zh' : 'en';
+  const content = el('div', { class: 'bounty-content' });
+  let count = 0;
+
+  if (region?.seed) {
+    const factions = [{
+      slug: 'drowners',
+      label: i18n.t('bounty.faction.drowners'),
+    }];
+    for (const hub of FORNAX_BOUNTY_HUBS) {
+      const manifest = TAU_FORNAX_MANIFESTS[hub.manifestKey];
+      if (!manifest) continue;
+      const list = el('div', { class: 'bounty-list' });
+      computeBountyJobs(manifest, region.seed).forEach((bounty, index) => {
+        const node = TAU_FORNAX_NODES[bounty.node] || {};
+        const challenge = TAU_FORNAX_CHALLENGES[bounty.challenge] || {};
+        list.append(bountyRow({
+          name: node[`${lang}Name`] || bounty.node,
+          showName: false,
+          typeTag: node[`${lang}Mission`] || '',
+          objective: bountyDescription(challenge[`${lang}Description`], challenge.count),
+          levelNode: bountyLevels(i18n, TAU_FORNAX_LEVELS[hub.manifestKey]?.[index], {
+            addSteel: true,
+          }),
+          factions,
+        }));
+        count += 1;
+      });
+      content.append(el('section', { class: 'bounty-submodule' },
+        el('h3', { class: 'bounty-submodule__title', text: i18n.t(hub.titleKey) }),
+        list,
+      ));
+    }
+  }
+
+  if (!count) content.append(emptyState(i18n.t('bounty.empty')));
+  const node = section('bountyFornax', i18n, 'section.bountyFornax', content, { count });
   node.classList.add('bounty-module');
   if (region?.end) {
     node.querySelector('.section-heading')?.append(
@@ -2513,6 +2594,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         manifestKey: 'HexSyndicate',
         agents: HEX_ALLY_AGENTS,
       }),
+      bountyFornax: renderFornaxBountyModule(currentModel, i18n, loc),
       voidTrader: renderVoidTrader(currentModel, i18n, loc),
       sentientAnomaly: renderSentientAnomaly(currentModel, i18n, loc),
       sortie: renderSortieLike({

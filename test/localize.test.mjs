@@ -167,3 +167,10 @@ test('worldstate event names resolve from the official per-event groups', () => 
 test('endless anomaly bounty uses the official Chinese title', () => {
   assert.equal(loc.bountyType('Anomaly Retrieval (Endless)'), '古物猎人（无尽）');
 });
+
+test('Nightwave Steel Path challenge uses the official Chinese template', () => {
+  assert.equal(
+    loc.sentence('Complete 5 Steel Path Missions.'),
+    '完成 5 场不同的钢铁之路任务。',
+  );
+});

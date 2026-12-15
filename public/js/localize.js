@@ -286,7 +286,9 @@ export function createLocalizer(lang, terms) {
     // Nightwave string uses "on a mission"; normalize that harmless variant.
     const officialVariant = raw
       .replace(/\bwhile in a mission\b/gi, 'while on a mission')
-      .replace(/\bwith a radiation damage\b/gi, 'with radiation damage');
+      .replace(/\bwith a radiation damage\b/gi, 'with radiation damage')
+      .replace(/\bcomplete\s+(\d+)\s+steel path missions\b/gi,
+        'Complete $1 different Steel Path Missions');
     const alias = nightwaveAliases.get(normalizeKey(officialVariant).replace(/[.!?]+$/, ''));
     if (isZh && alias) return alias;
     const translated = isZh ? (exact(officialVariant) || template(officialVariant)) : null;

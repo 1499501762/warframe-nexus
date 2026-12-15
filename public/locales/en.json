@@ -596,6 +596,7 @@
   "section.bountyZariman": "Bounties (Zariman)",
   "section.bountyCavia": "Bounties (Sanctum Anatomica)",
   "section.bountyHex": "Bounties (Höllvania)",
+  "section.bountyFornax": "Bounties (Fornax)",
   "bounty.empty": "No active bounties.",
   "bounty.ally": "Ally: {name}",
   "bounty.faction.grineer": "Grineer",
@@ -605,6 +606,10 @@
   "bounty.faction.murmur": "Murmur",
   "bounty.faction.scaldra": "Scaldra",
   "bounty.faction.techrot": "Techrot",
+  "bounty.faction.drowners": "Fornax Drowners",
+  "bounty.hub.casino": "Lastbloom Lounge",
+  "bounty.hub.docks": "Manifold 90-BF",
+  "bounty.hub.junkyard": "Elder Rustgarden",
   "bounty.normal": "Normal",
   "bounty.steel": "Steel Path"
 }
