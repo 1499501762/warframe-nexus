@@ -11,8 +11,10 @@ import { createLivePage } from './pages/live.js';
 import { createArbitrationPage } from './pages/arbitration.js';
 import { createRivenPage } from './pages/riven.js';
 import { createGlyphsPage } from './pages/glyphs.js';
-import { createDropsPage } from './pages/drops.js';
+import { createDropsPage, DROPS_UPDATED_EVENT } from './pages/drops.js';
 import { renderNotFound, renderPlaceholder } from './pages/placeholder.js';
+import { loadSteelPathIncursions } from './steel-path-incursions.js';
+import { loadVersionedJson } from './versioned-data.js';
 
 const THEME_KEY = 'wf-nexus-theme';
 const LANG_KEY = 'wf-nexus-lang';
@@ -234,9 +236,208 @@ function setRouteView(node, options = {}) {
   if (options.focus !== false) focusMain();
 }
 
+const softRerenderPages = new Set();
+let softRerenderTimer = 0;
+let detachSoftRerenderWatch = null;
+
+function isSoftRerenderBlocked() {
+  const active = document.activeElement;
+  if (active && main?.contains(active)
+    && active.matches('input, textarea, select, [contenteditable="true"]')) {
+    return true;
+  }
+  if (document.querySelector('dialog[open]')) return true;
+  if (document.body.classList.contains('layout-editing')) return true;
+  return false;
+}
+
+function capturePageState() {
+  const active = document.activeElement;
+  const controls = [...main.querySelectorAll('input[id], textarea[id], select[id]')]
+    .filter((control) => control.type !== 'file')
+    .map((control) => ({
+      id: control.id,
+      type: control.type,
+      value: control.value,
+      checked: control.checked,
+    }));
+  const scrollables = [...main.querySelectorAll('[id]')]
+    .filter((node) => node.scrollTop || node.scrollLeft)
+    .map((node) => ({
+      id: node.id,
+      top: node.scrollTop,
+      left: node.scrollLeft,
+    }));
+  let activeState = null;
+  if (active && main.contains(active) && active.id) {
+    activeState = {
+      id: active.id,
+      selectionStart: typeof active.selectionStart === 'number' ? active.selectionStart : null,
+      selectionEnd: typeof active.selectionEnd === 'number' ? active.selectionEnd : null,
+    };
+  }
+  return {
+    left: window.scrollX,
+    top: window.scrollY,
+    controls,
+    scrollables,
+    active: activeState,
+  };
+}
+
+function restoreControls(snapshot) {
+  const changed = [];
+  for (const control of snapshot.controls) {
+    const node = document.getElementById(control.id);
+    if (!node) continue;
+    if (control.type === 'checkbox' || control.type === 'radio') {
+      if (node.checked !== control.checked) {
+        node.checked = control.checked;
+        changed.push(node);
+      }
+    } else if (node.value !== control.value) {
+      node.value = control.value;
+      changed.push(node);
+    }
+  }
+  for (const node of changed) {
+    node.dispatchEvent(new Event('input', { bubbles: true }));
+    node.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  if (snapshot.active) {
+    const node = document.getElementById(snapshot.active.id);
+    if (node) {
+      try {
+        node.focus({ preventScroll: true });
+        if (snapshot.active.selectionStart != null
+          && typeof node.setSelectionRange === 'function') {
+          node.setSelectionRange(snapshot.active.selectionStart, snapshot.active.selectionEnd);
+        }
+      } catch {
+        // Focus restoration is best effort.
+      }
+    }
+  }
+}
+
+function restoreScrollAfterRerender(snapshot, page) {
+  let stopped = false;
+  let observer = null;
+  const token = state.renderToken;
+  const apply = () => {
+    if (stopped || state.renderToken !== token) return;
+    for (const item of snapshot.scrollables) {
+      const node = document.getElementById(item.id);
+      if (!node) continue;
+      node.scrollTop = item.top;
+      node.scrollLeft = item.left;
+    }
+    const root = document.documentElement;
+    const previousBehavior = root.style.scrollBehavior;
+    root.style.scrollBehavior = 'auto';
+    window.scrollTo(snapshot.left, snapshot.top);
+    if (previousBehavior) root.style.scrollBehavior = previousBehavior;
+    else root.style.removeProperty('scroll-behavior');
+  };
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    observer?.disconnect();
+    window.clearTimeout(timer);
+    window.removeEventListener('wheel', stop);
+    window.removeEventListener('touchstart', stop);
+    window.removeEventListener('pointerdown', stop);
+    window.removeEventListener('keydown', stop);
+  };
+  observer = new MutationObserver(() => window.requestAnimationFrame(apply));
+  observer.observe(main, { childList: true, subtree: true });
+  apply();
+  window.requestAnimationFrame(apply);
+  page?.ready?.then(() => window.requestAnimationFrame(apply)).catch(() => {});
+  const timer = window.setTimeout(stop, 2000);
+  window.addEventListener('wheel', stop, { passive: true, once: true });
+  window.addEventListener('touchstart', stop, { passive: true, once: true });
+  window.addEventListener('pointerdown', stop, { passive: true, once: true });
+  window.addEventListener('keydown', stop, { once: true });
+}
+
+function waitForSoftRerenderToUnblock() {
+  if (detachSoftRerenderWatch) return;
+  const retry = () => {
+    if (!softRerenderPages.size) {
+      detachSoftRerenderWatch?.();
+      return;
+    }
+    if (isSoftRerenderBlocked()) return;
+    detachSoftRerenderWatch?.();
+    scheduleSoftRerender();
+  };
+  const onFocusOut = () => window.setTimeout(retry, 0);
+  const onClose = () => retry();
+  const observer = new MutationObserver(retry);
+  document.addEventListener('focusout', onFocusOut, true);
+  document.addEventListener('close', onClose, true);
+  window.addEventListener('hashchange', retry);
+  observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  detachSoftRerenderWatch = () => {
+    if (!detachSoftRerenderWatch) return;
+    detachSoftRerenderWatch = null;
+    document.removeEventListener('focusout', onFocusOut, true);
+    document.removeEventListener('close', onClose, true);
+    window.removeEventListener('hashchange', retry);
+    observer.disconnect();
+  };
+}
+
+function performSoftRerender() {
+  const page = parseHash().page;
+  if (!softRerenderPages.has(page)) {
+    softRerenderPages.clear();
+    return;
+  }
+  const snapshot = capturePageState();
+  softRerenderPages.clear();
+  renderRoute({ focus: false, preserveScroll: true });
+  restoreControls(snapshot);
+  restoreScrollAfterRerender(snapshot, state.page);
+}
+
+function flushSoftRerender() {
+  softRerenderTimer = 0;
+  if (!softRerenderPages.size) return;
+  if (isSoftRerenderBlocked()) {
+    waitForSoftRerenderToUnblock();
+    return;
+  }
+  performSoftRerender();
+}
+
+function scheduleSoftRerender() {
+  if (softRerenderTimer) return;
+  softRerenderTimer = window.setTimeout(flushSoftRerender, 80);
+}
+
+function requestSoftRerender(pages) {
+  for (const page of pages) softRerenderPages.add(page);
+  scheduleSoftRerender();
+}
+
+function showBootLoading() {
+  if (!main || state.page) return;
+  const text = state.i18n?.t('common.loading')
+    || (state.lang === 'zh' ? '正在加载数据' : 'Loading data');
+  main.replaceChildren(
+    el('div', { class: 'loading-panel', attrs: { role: 'status' } },
+      icon('refresh', 'icon icon--spin'),
+      el('p', { text }),
+    ),
+  );
+}
+
 function renderRoute(options = {}) {
   const token = ++state.renderToken;
   const route = parseHash();
+  const preserveScroll = options.preserveScroll === true;
   state.route = route;
   state.loading = false;
   stopPage();
@@ -290,13 +491,13 @@ function renderRoute(options = {}) {
     setDocumentMeta(state.i18n.t('todo.title'), state.i18n.t('feature.todo.desc'));
     state.pendingSection = null;
     if (cached?.model) {
-      focusMain();
+      if (options.focus !== false) focusMain();
       return;
     }
     refreshTodoModel().then(({ model, meta }) => {
       if (token !== state.renderToken || state.page !== page) return;
       page.update({ model, meta, error: null });
-      focusMain();
+      if (options.focus !== false) focusMain();
     }).catch((error) => {
       if (token !== state.renderToken || state.page !== page) return;
       page.update({ error: error?.message || 'Network error' });
@@ -316,13 +517,13 @@ function renderRoute(options = {}) {
     setDocumentMeta(state.i18n.t('arbitration.title'), state.i18n.t('feature.arbitration.desc'));
     state.pendingSection = null;
     if (state.arbitration) {
-      focusMain();
+      if (options.focus !== false) focusMain();
       return;
     }
     loadArbitrationData().then((schedule) => {
       if (token !== state.renderToken || state.page !== page) return;
       page.update(schedule ? { schedule } : { error: 'arbitration_schedule_unavailable' });
-      focusMain();
+      if (options.focus !== false) focusMain();
     });
     return;
   }
@@ -348,7 +549,7 @@ function renderRoute(options = {}) {
   if (feature.id === 'drops') {
     const page = createDropsPage({ i18n: state.i18n, lang: state.lang });
     state.page = page;
-    setRouteView(page.node);
+    setRouteView(page.node, { focus: options.focus !== false });
     setDocumentMeta(state.i18n.t('drops.title'), state.i18n.t('feature.drops.desc'));
     state.pendingSection = null;
     return;
@@ -364,7 +565,7 @@ function renderRoute(options = {}) {
 
   const cached = state.data.get(dataKey(state.lang, state.region));
   const hasModel = Boolean(cached?.model);
-  state.pendingSection = route.section || null;
+  state.pendingSection = preserveScroll ? null : (route.section || null);
   const page = createLivePage({
     i18n: state.i18n,
     loc: state.loc,
@@ -416,6 +617,28 @@ async function fetchText(url, timeoutMs = FETCH_TIMEOUT_MS) {
   return await response.text();
 }
 
+function applyArbitrationBundle(bundle) {
+  state.arbitration = {
+    entries: parseArbitrationCsv(bundle.schedule || ''),
+    nodes: bundle.nodes || {},
+    nodeMeta: bundle.nodeMeta || {},
+  };
+  return state.arbitration;
+}
+
+function refreshModelsWithArbitration(schedule) {
+  for (const [key, raw] of state.raw.entries()) {
+    const existing = state.data.get(key);
+    if (!existing?.model) continue;
+    try {
+      const model = normalizeWorldstate(raw, new Date(), { arbitrationSchedule: schedule });
+      state.data.set(key, { ...existing, model });
+    } catch (error) {
+      console.warn('Could not apply refreshed arbitration schedule:', error);
+    }
+  }
+}
+
 async function loadArbitrationData() {
   if (state.arbitration) return state.arbitration;
   const embedded = globalThis.__WF_NEXUS_EMBEDDED__;
@@ -429,17 +652,17 @@ async function loadArbitrationData() {
   }
 
   try {
-    const [csv, nodes, nodeMeta] = await Promise.all([
-      fetchText(new URL('data/arbitration-schedule.csv', document.baseURI)),
-      fetchJson(new URL('data/arbitration-nodes.json', document.baseURI)),
-      fetchJson(new URL('data/arbitration-node-meta.json', document.baseURI)),
-    ]);
-    state.arbitration = {
-      entries: parseArbitrationCsv(csv),
-      nodes: nodes || {},
-      nodeMeta: nodeMeta || {},
-    };
-    return state.arbitration;
+    const bundle = await loadVersionedJson({
+      cacheKey: 'arbitration',
+      dataPath: './data/arbitration.json',
+      versionsKey: 'arbitration',
+      onUpdate: (nextBundle) => {
+        const schedule = applyArbitrationBundle(nextBundle);
+        refreshModelsWithArbitration(schedule);
+        requestSoftRerender(['live', 'todo', 'arbitration']);
+      },
+    });
+    return applyArbitrationBundle(bundle);
   } catch (error) {
     console.warn('Could not load arbitration schedule:', error);
     return null;
@@ -551,6 +774,15 @@ async function refreshLive(manual = false, renderToken = state.renderToken) {
   if (manual) state.refreshBlockedUntil = Date.now() + 5_000;
   const lang = state.lang;
   const region = state.region;
+  if (lang === 'zh' && !hasTerms(state.terms)) {
+    const recovered = await recoverChineseTerms();
+    if (renderToken !== state.renderToken || lang !== state.lang || region !== state.region) return;
+    if (recovered) {
+      state.refreshBlockedUntil = 0;
+      renderRoute({ focus: false });
+      return;
+    }
+  }
   state.loading = true;
   state.page?.setLoading(true);
   try {
@@ -601,6 +833,40 @@ async function refreshLive(manual = false, renderToken = state.renderToken) {
   }
 }
 
+function hasTerms(terms) {
+  return Boolean(terms && typeof terms === 'object' && Object.keys(terms).length > 0);
+}
+
+async function loadChineseTerms() {
+  const terms = await loadVersionedJson({
+    cacheKey: 'terms',
+    dataPath: './data/terms.zh.json',
+    versionsKey: 'terms',
+    onCacheMiss: showBootLoading,
+    onUpdate: (nextTerms) => {
+      if (!hasTerms(nextTerms)) return;
+      state.terms = nextTerms;
+      if (state.lang !== 'zh') return;
+      state.loc = createLocalizer('zh', state.terms);
+      requestSoftRerender(['live', 'todo', 'arbitration']);
+    },
+  });
+  if (!hasTerms(terms)) throw new Error('Chinese terms were empty');
+  state.terms = terms;
+  return terms;
+}
+
+async function recoverChineseTerms() {
+  try {
+    await loadChineseTerms();
+  } catch (error) {
+    console.warn('Could not recover Chinese terms:', error);
+  }
+  if (!hasTerms(state.terms)) return false;
+  state.loc = createLocalizer('zh', state.terms);
+  return true;
+}
+
 async function ensureLocaleAndTerms(lang) {
   state.lang = normalizeLang(lang);
   document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
@@ -609,15 +875,15 @@ async function ensureLocaleAndTerms(lang) {
 
   if (state.lang === 'zh') {
     const embedded = globalThis.__WF_NEXUS_EMBEDDED__;
-    if (!state.terms) {
-      if (embedded?.terms) {
+    if (!hasTerms(state.terms)) {
+      if (hasTerms(embedded?.terms)) {
         state.terms = embedded.terms;
       } else {
         try {
-          state.terms = await fetchJson('./data/terms.zh.json');
+          await loadChineseTerms();
         } catch (error) {
           console.warn('Could not load Chinese terms:', error);
-          state.terms = {};
+          state.terms = state.terms || {};
         }
       }
     }
@@ -870,6 +1136,16 @@ async function init() {
   state.lang = normalizeLang(readStorage(LANG_KEY) || detectLang());
   state.region = normalizeRegion(readStorage(REGION_KEY));
   await ensureLocaleAndTerms(state.lang);
+  window.addEventListener(DROPS_UPDATED_EVENT, () => requestSoftRerender(['drops']));
+  void loadSteelPathIncursions(() => requestSoftRerender(['live', 'todo']))
+    .then((data) => {
+      if (data && ['live', 'todo'].includes(parseHash().page)) {
+        requestSoftRerender(['live', 'todo']);
+      }
+    })
+    .catch((error) => {
+      console.warn('Could not prepare Steel Path incursion data:', error);
+    });
   applyStaticTranslations();
   syncControls();
   renderNav();

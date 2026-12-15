@@ -35,5 +35,8 @@ test('service worker avoids pre-caching large OCR and CSV assets', () => {
   const source = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
   assert.match(source, /assets\/ocr/);
   assert.match(source, /arbitration-schedule\.csv/);
+  assert.match(source, /data\/arbitration\.json/);
+  assert.match(source, /data\/steel-path-incursions\.json/);
+  assert.match(source, /data\/terms\.zh\.json/);
   assert.match(source, /shouldBypassCache/);
 });

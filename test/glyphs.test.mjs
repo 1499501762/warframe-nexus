@@ -101,6 +101,12 @@ test('Ironmouse uses the official promo code', () => {
   assert.equal(glyph.ways[0].code, 'IRONMOUSE');
 });
 
+test('Aztecross uses the free promo code', () => {
+  const glyph = data.glyphs.find((item) => item.en === 'Aztecross Glyph');
+  assert.ok(glyph);
+  assert.deepEqual(glyph.ways, [{ tier: 'free', channel: 'code', code: 'AZTECROSS' }]);
+});
+
 test('glyph images are WebP files', () => {
   const sample = data.glyphs.slice(0, 12);
   for (const glyph of sample) {

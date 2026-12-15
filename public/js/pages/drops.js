@@ -1,8 +1,10 @@
 import { el } from '../dom.js';
 import { icon } from '../icons.js';
+import { loadVersionedJson } from '../versioned-data.js';
 
 const MAX_ITEMS = 30;
 
+export const DROPS_UPDATED_EVENT = 'wf-nexus-drops-updated';
 let dropsCache = null;
 
 function normalizeSearch(value) {
@@ -49,9 +51,15 @@ async function loadDrops() {
     dropsCache = embedded;
     return dropsCache;
   }
-  const response = await fetch(new URL('data/drops.json', document.baseURI), { cache: 'no-cache' });
-  if (!response.ok) throw new Error(`Drop data request failed: ${response.status}`);
-  dropsCache = await response.json();
+  dropsCache = await loadVersionedJson({
+    cacheKey: 'drops',
+    dataPath: './data/drops.json',
+    versionsKey: 'drops',
+    onUpdate: (next) => {
+      dropsCache = next;
+      window.dispatchEvent(new CustomEvent(DROPS_UPDATED_EVENT));
+    },
+  });
   return dropsCache;
 }
 
@@ -116,6 +124,10 @@ function matchItem(item, query) {
 }
 
 export function createDropsPage({ i18n, lang }) {
+  let resolveReady;
+  const ready = new Promise((resolve) => {
+    resolveReady = resolve;
+  });
   const input = el('input', {
     id: 'drops-search-input',
     class: 'search-input',
@@ -274,6 +286,8 @@ export function createDropsPage({ i18n, lang }) {
         },
       });
       results.append(retry);
+    } finally {
+      resolveReady();
     }
   }
 
@@ -282,5 +296,5 @@ export function createDropsPage({ i18n, lang }) {
   // parsing the large drop index, keeping the initial route responsive.
   requestAnimationFrame(init);
 
-  return { node: page };
+  return { node: page, ready };
 }

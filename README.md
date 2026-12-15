@@ -35,12 +35,12 @@ English | [中文](README.zh.md)
 - **Bilingual UI**: Chinese and English with saved language preference; light, dark, and system themes.
 - **Custom layout**: drag modules in the layout editor or directly on the page while editing, with live placement previews and animated reflow; mouse drags use native drag and touch drags use Pointer Events. Hidden-module actions, per-module visibility, completed-module temporary hiding, automatic restoration after content refresh, and unhide-completed/unhide-all/reset controls are saved in the browser. Each module also has a width menu (auto, 1/3, 1/2, 2/3, or full), and the arrangement switch offers compact masonry or row-aligned grids.
 - **Responsive arrangement**: compact masonry fills gaps under short modules by default, or row alignment keeps each row at its tallest module; tablets use at most two columns.
-- **Installable PWA**: a web app manifest and service worker cache the app shell and small data files while deliberately bypassing the large OCR, arbitration CSV, and drop-table data assets. When a new worker is waiting, a persistent update banner offers **Update now** or **Later** instead of reloading unexpectedly.
+- **Installable PWA and versioned data cache**: IndexedDB stores versioned copies of the terminology, arbitration, drop-table, and Steel Path incursion data. Cached pages render immediately while a small `versions.json` manifest is checked in the background; changed data is downloaded into IndexedDB and applied silently while preserving scroll, filters, and focus. The service worker caches the app shell and worldstate snapshots and deliberately bypasses versioned data files. When a new worker is waiting, a persistent update banner offers **Update now** or **Later** instead of reloading unexpectedly.
 
 ## Requirements
 
 - **Node.js 22.18 or newer** for the local server, builds, and tests.
-- A modern browser with ES modules and `localStorage`.
+- A modern browser with ES modules, `localStorage`, IndexedDB, and Service Worker support.
 - No Warframe account, API key, or third-party worldstate service is required.
 
 ## Installation
@@ -213,10 +213,10 @@ Then serve `docs/` through a static server and verify the main routes.
 
 ## Release
 
-The current release is **v1.1.5**.
+The current release is **v1.1.6**.
 
 1. Run `npm test`.
-2. Refresh `npm run build:drops`, then build `docs/`.
+2. Run `npm run build:pages` (refresh static data with `npm run build:data` or the relevant build script when data changed).
 3. Commit the source and generated artifacts.
 4. Create an annotated tag matching `package.json`.
 5. Push `main` and the tag.

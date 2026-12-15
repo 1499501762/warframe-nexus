@@ -10,6 +10,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stampDataVersions } from './stamp-data-versions.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const OUTPUT = path.join(ROOT, 'public', 'data', 'drops.json');
@@ -566,6 +567,7 @@ function main() {
       items,
     };
     await fs.writeFile(OUTPUT, `${JSON.stringify(payload)}\n`, 'utf8');
+    await stampDataVersions(path.dirname(OUTPUT));
     console.log(`Wrote ${path.relative(ROOT, OUTPUT)}`);
     console.log(`  items=${items.length} records=${records.length} lastUpdate=${payload.meta.lastUpdate}`);
   })();

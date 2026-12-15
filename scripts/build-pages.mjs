@@ -21,6 +21,7 @@ import {
   OFFICIAL_WORLDSTATE_URL,
   parseOfficialWorldstate,
 } from '../src/official.mjs';
+import { stampDataVersions } from './stamp-data-versions.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -101,6 +102,8 @@ async function main() {
   await fs.rm(out, { recursive: true, force: true });
   await fs.mkdir(out, { recursive: true });
   await fs.cp(PUBLIC_DIR, out, { recursive: true });
+
+  await stampDataVersions(path.join(out, 'data'));
 
   async function bundleWeb() {
     const bundle = await rollup({

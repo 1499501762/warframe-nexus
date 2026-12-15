@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { computeTermsVersion } from './terms-version.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -638,8 +639,20 @@ function main() {
     },
   };
 
+  output.meta.version = computeTermsVersion(output);
   fs.mkdirSync(path.dirname(args.out), { recursive: true });
   fs.writeFileSync(args.out, `${JSON.stringify(output, null, 2)}\n`, 'utf8');
+  const dataDir = path.dirname(args.out);
+  const versionsPath = path.join(dataDir, 'versions.json');
+  let versions = {};
+  try {
+    versions = JSON.parse(fs.readFileSync(versionsPath, 'utf8'));
+  } catch {
+    versions = {};
+  }
+  versions.terms = output.meta.version;
+  fs.writeFileSync(versionsPath, `${JSON.stringify(versions, null, 2)}\n`, 'utf8');
+  fs.rmSync(path.join(dataDir, 'terms-version.json'), { force: true });
   const size = fs.statSync(args.out).size;
   console.log(`Wrote ${args.out}`);
   console.log(`  strings: ${Object.keys(strings).length}`);

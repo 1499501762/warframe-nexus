@@ -44,7 +44,7 @@ async function main() {
     // The China snapshot is optional when its build-time feed is unavailable.
   }
 
-  const [htmlTemplate, css, zhLocale, enLocale, terms, snapshot, arbitrationCsv, arbitrationNodes, arbitrationNodeMeta, glyphs, drops] = await Promise.all([
+  const [htmlTemplate, css, zhLocale, enLocale, terms, snapshot, arbitrationCsv, arbitrationNodes, arbitrationNodeMeta, glyphs, drops, steelPath] = await Promise.all([
     fs.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8'),
     fs.readFile(path.join(PUBLIC_DIR, 'assets', 'css', 'styles.css'), 'utf8'),
     readJson(path.join(PUBLIC_DIR, 'locales', 'zh-CN.json')),
@@ -56,6 +56,7 @@ async function main() {
     readJson(path.join(PUBLIC_DIR, 'data', 'arbitration-node-meta.json')),
     readJson(path.join(PUBLIC_DIR, 'data', 'glyphs.json')),
     readJson(path.join(PUBLIC_DIR, 'data', 'drops.json')),
+    readJson(path.join(PUBLIC_DIR, 'data', 'steel-path-incursions.json')),
   ]);
 
   // The standalone file lives outside public/, so a relative mask URL would
@@ -135,6 +136,7 @@ async function main() {
     glyphs,
     glyphBase: './public/assets/glyphs/',
     drops,
+    steelPath,
     arbitration: {
       csv: arbitrationCsv,
       nodes: arbitrationNodes,

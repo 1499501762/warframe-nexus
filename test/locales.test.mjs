@@ -26,6 +26,13 @@ test('locale values are non-empty strings', () => {
   }
 });
 
+test('loading labels use the unified loading text', () => {
+  for (const key of ['common.loading', 'live.loading', 'drops.loading']) {
+    assert.equal(zh[key], '正在加载数据', key);
+    assert.equal(en[key], 'Loading data', key);
+  }
+});
+
 test('every feature has bilingual card copy and keywords', () => {
   for (const id of ['live', 'arbitration', 'riven', 'glyphs', 'colors', 'messenger', 'drops']) {
     for (const key of ['name', 'desc', 'keywords']) {
