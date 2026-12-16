@@ -213,7 +213,7 @@ npm run build:pages
 
 ## 发布
 
-当前版本为 **v1.1.7**。
+当前版本为 **v1.1.8**。
 
 1. 运行 `npm test`。
 2. 运行 `npm run build:pages`（数据有变化时先运行 `npm run build:data` 或对应构建脚本）。

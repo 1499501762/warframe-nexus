@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   getArbitrationRange,
   parseArbitrationCsv,
@@ -49,4 +50,26 @@ test('getArbitrationRange includes overlapping hour and statuses', () => {
   assert.equal(items[0].node, 'Taranis (Void)');
   assert.equal(items[0].typeKey, 'MT_SURVIVAL');
   assert.equal(items[0].factionKey, 'FC_INFESTATION');
+});
+
+test('stored arbitration schedule covers the generated range hourly', () => {
+  const rows = fs.readFileSync('public/data/arbitration-schedule.csv', 'utf8')
+    .trim().split(/\r?\n/).map((line) => line.split(','));
+  const nodes = JSON.parse(fs.readFileSync('public/data/arbitration-nodes.json', 'utf8'));
+  assert.equal(rows.length, 87649);
+  assert.equal(new Date(Number(rows[0][0]) * 1000).toISOString().slice(0, 13), '2025-12-31T23');
+  assert.equal(new Date(Number(rows.at(-1)[0]) * 1000).toISOString().slice(0, 13), '2035-12-31T23');
+  for (let index = 0; index < rows.length; index += 1) {
+    const [timestamp, node] = rows[index];
+    assert.ok(nodes[node], `${timestamp}: ${node}`);
+    if (index > 0) {
+      assert.equal(Number(timestamp) - Number(rows[index - 1][0]), 3600, timestamp);
+    }
+  }
+});
+
+test('the arbitration bundle carries the same schedule as the CSV', () => {
+  const csv = fs.readFileSync('public/data/arbitration-schedule.csv', 'utf8');
+  const bundle = JSON.parse(fs.readFileSync('public/data/arbitration.json', 'utf8'));
+  assert.equal(bundle.schedule.trim(), csv.trim());
 });

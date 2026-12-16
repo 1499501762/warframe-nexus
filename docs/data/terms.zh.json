@@ -3,7 +3,7 @@
     "generatedAt": "2026-12-12T02:42:24.376Z",
     "source": "Warframe_zh_en.tsv",
     "note": "Official Simplified Chinese strings extracted with ee-localization. English fallback is retained when no direct entry exists.",
-    "version": "489e517627a24b11"
+    "version": "25cf918e1a4d38fb"
   },
   "strings": {
     "1999": "1999",
@@ -14345,7 +14345,20 @@
     "ooid": "卵石",
     "coral": "珊瑚石",
     "basalt": "玄武岩",
-    "void cascade": "虚空覆涌"
+    "void cascade": "虚空覆涌",
+    "lastbloom lounge": "终绽休息室",
+    "elder rustgarden": "长者锈园",
+    "manifold 90-bf": "万生巢 90-BF",
+    "olivine": "橄榄石",
+    "garnet": "石榴石",
+    "silica": "硅石",
+    "effervo": "恶涌",
+    "nex": "孽杀",
+    "persto": "不灭之地",
+    "cambire": "异化区",
+    "armatus": "卫城区",
+    "brutus": "布鲁图斯",
+    "munio": "墓垒"
   },
   "tiers": {
     "Lith": "古纪",

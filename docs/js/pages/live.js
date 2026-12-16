@@ -1303,7 +1303,7 @@ function renderSteelPathIncursions(model, i18n, loc) {
   const jobs = steelPathJobs(steelPath, loc);
   const content = el('div', { class: 'steel-path-incursions' },
     jobs.length
-      ? el('ul', { class: 'steel-path-list steel-path-list--incursions' }, jobs.slice(0, 6).map((job) => el('li', {},
+      ? el('ul', { class: 'steel-path-list steel-path-list--incursions' }, jobs.slice(0, 7).map((job) => el('li', {},
         el('span', { class: 'steel-path-item__name', text: job.name }),
         el('span', { class: 'steel-path-item__badges' },
           job.type ? badge(job.type, 'blue') : null,
