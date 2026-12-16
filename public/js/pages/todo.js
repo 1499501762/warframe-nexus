@@ -339,6 +339,14 @@ function buildTasks(model, i18n, loc) {
   });
 
   add({
+    id: 'natahgasa:store',
+    type: 'limited',
+    title: i18n.t('todo.natahgasa'),
+    end: weeklyReset,
+    order: 66,
+  });
+
+  add({
     id: 'acrithis:daily',
     type: 'limited',
     title: i18n.t('todo.acrithisDaily'),
