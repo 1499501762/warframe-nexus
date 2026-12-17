@@ -213,7 +213,7 @@ function normalizeReward(reward) {
     const signature = `${name}|${count}`;
     if (!name || seen.has(signature)) continue;
     seen.add(signature);
-    items.push({ name, label: item.type || name, count });
+    items.push({ name, label: name, count });
   }
   for (const item of plain) {
     if (!item) continue;
@@ -222,7 +222,7 @@ function normalizeReward(reward) {
     const signature = `${name}|${count}`;
     if (!name || seen.has(signature)) continue;
     seen.add(signature);
-    items.push({ name, label: typeof item === 'string' ? item : item.type || name, count });
+    items.push({ name, label: name, count });
   }
 
   return {
@@ -240,9 +240,10 @@ function normalizeRewardList(value) {
       return normalizeReward(value).items;
     }
     if (value.item || value.name || value.type) {
+      const name = value.key || value.item || value.name || value.type;
       return [{
-        name: value.key || value.item || value.name || value.type,
-        label: value.type || value.item || value.name,
+        name,
+        label: name,
         count: Number(value.count) || 1,
       }];
     }

@@ -29,8 +29,8 @@ English | [中文](README.zh.md)
 - **Global and China servers**: a capsule switch beside the Worldstate title loads the international feed or the China Tencent feed; the choice is saved locally.
 - **Arbitration schedule**: current and next arbitration, a local-time grouped schedule, 1/3/7/30/90-day views, mission-type and enemy-faction filters, and inline type/faction badges.
 - **Riven calculator**: normal and spliced stat ranges by weapon type, Riven Mod rank, and stat count, with the fixed 1.20x disposition; the analysis follows the actual selected positive and negative stats. Upload or paste a Riven screenshot for local Tesseract OCR, then edit the detected weapon, attributes, and values before analysis. OCR needs an HTTP-served page because Tesseract uses Worker/WASM assets; use `npm start` or the deployed site. The analysis mode also shows the matching stat tables below, while the separate **Query attribute values** view can inspect any rank and attribute setup without changing the analysis. The **Riven trade data** view reads DE's weekly Riven market dataset and provides search, weapon-type, companion-weapon grouping, reroll-state, sorting, sample heat, and average/median/min/max platinum prices.
-- **Glyph Archive**: browse 1,723 official glyphs, search by name, promo code, or channel, filter by price type and channel, then open a detail view with channel and copyable codes. Images are served from Warframe Public Export and the game cache.
-- **Drop Table**: search 2,900 items by Chinese or English name and see every known source, real drop rate, rarity, and mod/resource drop chance. Hover a rate to see the source chance and item chance separately. Data comes from DE's official drop-table page and names are localized with the game localization table.
+- **Glyph Archive**: browse 1,724 official glyphs, search by name, promo code, or channel, filter by price type and channel, then open a detail view with channel and copyable codes. Images are served from Warframe Public Export and the game cache.
+- **Drop Table**: search 2,900 items by Chinese or English name and see every known source, real drop rate, rarity, and mod/resource drop chance. Search by location to switch to a location-titled drop table listing every matching item, source, drop rate, and localized rarity. Hover a rate to see the source chance and item chance separately. Data comes from DE's official drop-table page and names are localized with the game localization table.
 - **Readable fissures**: normal fissures, Steel Path fissures, and Void Storms are sorted by era: Lith, Meso, Neo, Axi, Requiem, Omnia.
 - **Bilingual UI**: Chinese and English with saved language preference; light, dark, and system themes.
 - **Custom layout**: drag modules in the layout editor or directly on the page while editing, with live placement previews and animated reflow; mouse drags use native drag and touch drags use Pointer Events. Hidden-module actions, per-module visibility, completed-module temporary hiding, automatic restoration after content refresh, and unhide-completed/unhide-all/reset controls are saved in the browser. Each module also has a width menu (auto, 1/3, 1/2, 2/3, or full), and the arrangement switch offers compact masonry or row-aligned grids.
@@ -124,12 +124,12 @@ The optional repository variable `WF_NEXUS_API_BASE` configures the external API
 - Use the top navigation for **Home**, **To-do List**, **Worldstate**, **Arbitration Schedule**, **Riven Calculator**, **Glyph Archive**, and **Drop Table**.
 - Use the language and theme switches in the header. Preferences are stored locally.
 - On the **Riven Calculator**, upload, drop, or paste a screenshot; local OCR fills the weapon, stats, and values. The analysis uses the actual selected positive and negative stats, and the separate **Query attribute values** view can inspect other rank/stat combinations without changing the analysis. Switch to **Riven trade data** for the weekly global market snapshot.
-- On **Worldstate**, use **Customize layout** to drag modules into a new order, including the six bounty boards. Other modules animate out of the way while you hold the drag; modules on the page can be dragged directly while the editor is open. Use the width menu to resize each module, or press Alt + ↑/↓ with focus. Dragging near the top or bottom edge scrolls the page gradually. Countdowns update each minute, data refreshes every five minutes, and **Refresh data** requests a fresh response.
-- The Circuit shows this week's three normal Warframes and five Steel Path Incarnon weapons, with full rotation dialogs; the Steel Path module shows the eight-item weekly shop rotation and six daily incursions.
+- On **Worldstate**, use **Customize layout** to drag modules into a new order, including the seven bounty boards. Other modules animate out of the way while you hold the drag; modules on the page can be dragged directly while the editor is open. Use the width menu to resize each module, or press Alt + ↑/↓ with focus. Dragging near the top or bottom edge scrolls the page gradually. Countdowns update each minute, data refreshes every five minutes, and **Refresh data** requests a fresh response.
+- The Circuit shows this week's three normal Warframes and five Steel Path Incarnon weapons, with full rotation dialogs; the Steel Path module shows the eight-item weekly shop rotation and seven daily incursions.
 - Fissure modules are ordered by era, then by remaining time within the same era.
 - On **Arbitration Schedule**, change the date range and filter by mission type or enemy faction; mission type and faction badges stay inline with the node.
 - On **Glyph Archive**, search by name, promo code, or channel, filter the results, and open a glyph for its acquisition details and copyable redemption code.
-- On **Drop Table**, search an item by Chinese or English name. The result lists every known source with the real drop rate; hover a rate to see the original source and item chances.
+- On **Drop Table**, search an item by Chinese or English name for source cards, or enter a location to switch to a location-titled table with every matching item, source, drop rate, and localized rarity. Hover a rate to see the original source and item chances.
 
 ## How it works
 
@@ -213,7 +213,7 @@ Then serve `docs/` through a static server and verify the main routes.
 
 ## Release
 
-The current release is **v1.1.8**.
+The current release is **v1.1.9**.
 
 1. Run `npm test`.
 2. Run `npm run build:pages` (refresh static data with `npm run build:data` or the relevant build script when data changed).

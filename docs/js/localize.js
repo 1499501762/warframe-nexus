@@ -384,7 +384,7 @@ export function createLocalizer(lang, terms) {
       output.push(`${Number(rewardValue.credits)} ${isZh ? '现金' : 'Credits'}`);
     }
     for (const entry of Array.isArray(rewardValue.items) ? rewardValue.items : []) {
-      const name = item(entry.name || entry.label || '');
+      const name = item(entry.key || entry.name || entry.label || entry.type || '');
       if (!name) continue;
       const count = Number(entry.count) || 1;
       output.push(count > 1 ? `${count} × ${name}` : name);

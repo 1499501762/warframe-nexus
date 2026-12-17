@@ -1,6 +1,6 @@
 {
     "name": "warframe-nexus",
-    "version": "1.1.8",
+    "version": "1.1.9",
     "private": true,
     "license": "MIT",
     "type": "module",
@@ -9,8 +9,8 @@
         "start": "node server.mjs",
         "dev": "node --watch server.mjs",
         "test": "node --test",
-    "build:terms": "node scripts/build-terms.mjs",
-    "build:data": "node scripts/stamp-data-versions.mjs",
+        "build:terms": "node scripts/build-terms.mjs",
+        "build:data": "node scripts/stamp-data-versions.mjs",
         "build:pages": "node scripts/build-pages.mjs",
         "build:standalone": "node scripts/build-standalone.mjs",
         "build:arbitration": "node scripts/build-arbitration-nodes.mjs",
@@ -22,7 +22,7 @@
     "dependencies": {
         "reflect-metadata": "^0.2.2",
         "tesseract.js": "^7.0.0",
-        "warframe-worldstate-data": "^3.20.0",
+        "warframe-worldstate-data": "^3.21.4",
         "warframe-worldstate-parser": "^5.5.13"
     },
     "devDependencies": {

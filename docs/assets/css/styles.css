@@ -7188,6 +7188,155 @@ html[data-theme="dark"] {
   max-width: 900px;
 }
 
+.drops-location {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.drops-location__head {
+  display: grid;
+  gap: 0.25rem;
+  padding: 1rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.drops-location__title {
+  margin: 0;
+  font-size: 1.35rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.drops-location__summary {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.drops-table-scroll {
+  overflow-x: auto;
+}
+
+.drops-table-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.drops-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.drops-table th,
+.drops-table td {
+  padding: 0.7rem 0.9rem;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.drops-table thead th {
+  border-top: 0;
+  color: var(--text-faint);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.drops-table__item {
+  min-width: 12rem;
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.drops-table__item-name {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.drops-table__item-en {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.drops-table__source {
+  min-width: 14rem;
+}
+
+.drops-table__source-name {
+  display: block;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.drops-table__category {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--text-faint);
+  font-size: 0.68rem;
+}
+
+.drops-table__chance-cell {
+  width: 6.5rem;
+  white-space: nowrap;
+}
+
+.drops-table__chance {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: help;
+}
+
+.drops-table__chance--common {
+  color: var(--text-muted);
+}
+
+.drops-table__chance--uncommon {
+  color: var(--accent);
+}
+
+.drops-table__chance--rare {
+  color: #e7b85c;
+}
+
+.drops-table__chance--legendary {
+  color: #e8c76a;
+}
+
+.drops-table__rarity {
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.drops-table__rarity--uncommon {
+  color: var(--accent);
+}
+
+.drops-table__rarity--rare {
+  color: #e7b85c;
+}
+
+.drops-table__rarity--legendary {
+  color: #e8c76a;
+}
+
 .drops-item {
   overflow: hidden;
   border: 1px solid var(--border);

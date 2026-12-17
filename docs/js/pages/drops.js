@@ -1,19 +1,12 @@
 import { el } from '../dom.js';
 import { icon } from '../icons.js';
 import { loadVersionedJson } from '../versioned-data.js';
+import { searchDrops } from '../drops-search.js';
 
 const MAX_ITEMS = 30;
 
 export const DROPS_UPDATED_EVENT = 'wf-nexus-drops-updated';
 let dropsCache = null;
-
-function normalizeSearch(value) {
-  return String(value || '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/×/g, 'x')
-    .replace(/[\s_\-'"]/g, '');
-}
 
 function displayName(item, lang) {
   return lang === 'zh' ? (item.zh || item.en) : item.en;
@@ -42,6 +35,20 @@ function rarityClass(value) {
   if (rarity.includes('rare')) return 'rare';
   if (rarity.includes('uncommon')) return 'uncommon';
   return 'common';
+}
+
+const RARITY_LABEL_KEYS = {
+  common: 'drops.rarity.common',
+  'very common': 'drops.rarity.veryCommon',
+  uncommon: 'drops.rarity.uncommon',
+  rare: 'drops.rarity.rare',
+  legendary: 'drops.rarity.legendary',
+  'ultra rare': 'drops.rarity.ultraRare',
+};
+
+function rarityLabel(i18n, rarity) {
+  const key = RARITY_LABEL_KEYS[String(rarity || '').toLowerCase()];
+  return key ? i18n.t(key) : (rarity || '—');
 }
 
 async function loadDrops() {
@@ -93,7 +100,7 @@ function sourceRow(source, i18n, lang) {
   );
 }
 
-function resultCard(item, i18n, lang) {
+function resultCard(item, i18n, lang, sources = item.sources) {
   const name = displayName(item, lang);
   const secondary = lang === 'zh' && item.en !== name ? item.en : '';
   return el('article', { class: 'drops-item' },
@@ -104,23 +111,87 @@ function resultCard(item, i18n, lang) {
       ),
       el('span', {
         class: 'drops-item__count',
-        text: i18n.t('drops.sources', { count: item.sources.length }),
+        text: i18n.t('drops.sources', { count: sources.length }),
       }),
     ),
     el('ul', { class: 'drops-sources' },
-      item.sources.map((source) => sourceRow(source, i18n, lang)),
+      sources.map((source) => sourceRow(source, i18n, lang)),
     ),
   );
 }
 
-function matchItem(item, query) {
-  const en = normalizeSearch(item.en);
-  const zh = normalizeSearch(item.zh);
-  return {
-    exact: en === query || zh === query,
-    starts: en.startsWith(query) || zh.startsWith(query),
-    contains: en.includes(query) || zh.includes(query),
-  };
+function locationView(title, entries, i18n, lang) {
+  const rows = entries.flatMap(({ item, sources }) => sources.map((source) => ({ item, source })));
+  const table = el('table', { class: 'drops-table' },
+    el('caption', {
+      class: 'visually-hidden',
+      text: i18n.t('drops.locationCaption', { location: title }),
+    }),
+    el('thead', {},
+      el('tr', {},
+        el('th', { attrs: { scope: 'col' }, text: i18n.t('drops.columnItem') }),
+        el('th', { attrs: { scope: 'col' }, text: i18n.t('drops.columnSource') }),
+        el('th', { attrs: { scope: 'col' }, text: i18n.t('drops.columnChance') }),
+        el('th', { attrs: { scope: 'col' }, text: i18n.t('drops.columnRarity') }),
+      ),
+    ),
+    el('tbody', {},
+      rows.map(({ item, source }) => {
+        const name = displayName(item, lang);
+        const secondary = lang === 'zh' && item.en !== name ? item.en : '';
+        const sourceRate = formatChance(source.dropChance ?? 100);
+        const tooltip = [
+          `${i18n.t('drops.sourceRate')}：${sourceRate}`,
+          `${i18n.t('drops.itemRate')}：${formatChance(source.chance)}`,
+        ].join('\n');
+        return el('tr', {},
+          el('th', { class: 'drops-table__item', attrs: { scope: 'row' } },
+            el('span', { class: 'drops-table__item-name', text: name }),
+            secondary ? el('span', { class: 'drops-table__item-en', text: secondary }) : null,
+          ),
+          el('td', { class: 'drops-table__source' },
+            el('span', { class: 'drops-table__source-name', text: displaySource(source, lang) }),
+            el('span', {
+              class: 'drops-table__category',
+              text: lang === 'zh' ? source.categoryZh : source.category,
+            }),
+          ),
+          el('td', { class: 'drops-table__chance-cell' },
+            el('span', {
+              class: `drops-table__chance drops-table__chance--${rarityClass(source.rarity)}`,
+              title: tooltip,
+              text: formatChance(trueDropChance(source)),
+            }),
+          ),
+          el('td', {
+            class: `drops-table__rarity drops-table__rarity--${rarityClass(source.rarity)}`,
+            text: rarityLabel(i18n, source.rarity),
+          }),
+        );
+      }),
+    ),
+  );
+  return el('section', {
+    class: 'drops-location',
+    attrs: { 'aria-labelledby': 'drops-location-title' },
+  },
+    el('header', { class: 'drops-location__head' },
+      el('p', { class: 'eyebrow', text: i18n.t('drops.locationEyebrow') }),
+      el('h2', { class: 'drops-location__title', id: 'drops-location-title', text: title }),
+      el('p', {
+        class: 'drops-location__summary',
+        text: i18n.t('drops.locationSummary', { items: entries.length, records: rows.length }),
+      }),
+    ),
+    el('div', {
+      class: 'drops-table-scroll',
+      attrs: {
+        role: 'region',
+        tabindex: '0',
+        'aria-label': i18n.t('drops.locationRegion', { location: title }),
+      },
+    }, table),
+  );
 }
 
 export function createDropsPage({ i18n, lang }) {
@@ -201,9 +272,9 @@ export function createDropsPage({ i18n, lang }) {
 
   function render() {
     if (!data) return;
-    const normalized = normalizeSearch(query);
+    const result = searchDrops(data, query, MAX_ITEMS);
     clearButton.hidden = !input.value;
-    if (!normalized) {
+    if (!result.query) {
       results.replaceChildren();
       results.setAttribute('aria-busy', 'false');
       empty.hidden = false;
@@ -212,32 +283,25 @@ export function createDropsPage({ i18n, lang }) {
     }
     empty.hidden = true;
 
-    const matches = data.items
-      .map((item) => ({ item, match: matchItem(item, normalized) }))
-      .filter(({ match }) => match.contains)
-      .sort((a, b) => (
-        Number(b.match.exact) - Number(a.match.exact)
-        || Number(b.match.starts) - Number(a.match.starts)
-        || a.item.en.localeCompare(b.item.en, 'en')
-      ));
-
-    if (!matches.length) {
+    if (!result.items.length && !result.locationMatches) {
       results.replaceChildren();
       results.setAttribute('aria-busy', 'false');
       setStatus(i18n.t('drops.noResults'));
       return;
     }
 
-    // When the query is an exact item name, show that item only instead of
-    // flooding the page with every item that merely contains the same text.
-    const exactMatches = matches.filter(({ match }) => match.exact);
-    const candidates = exactMatches.length ? exactMatches : matches;
-    const visible = candidates.slice(0, MAX_ITEMS);
-    results.replaceChildren(...visible.map(({ item }) => resultCard(item, i18n, lang)));
+    if (result.locationMatches) {
+      results.replaceChildren(locationView(query.trim(), result.locationItems, i18n, lang));
+      results.setAttribute('aria-busy', 'false');
+      setStatus(i18n.t('drops.resultCount', { count: result.locationItems.length }));
+      return;
+    }
+
+    results.replaceChildren(...result.items.map(({ item, sources }) => resultCard(item, i18n, lang, sources)));
     results.setAttribute('aria-busy', 'false');
-    setStatus(candidates.length > MAX_ITEMS
-      ? i18n.t('drops.tooMany', { count: MAX_ITEMS })
-      : i18n.t('drops.resultCount', { count: candidates.length }));
+    setStatus(result.truncated
+      ? i18n.t(result.locationMatches ? 'drops.tooManyWithLocations' : 'drops.tooMany', { count: MAX_ITEMS })
+      : i18n.t('drops.resultCount', { count: result.items.length }));
   }
 
   function scheduleRender() {

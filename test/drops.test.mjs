@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { searchDrops } from '../public/js/drops-search.js';
 
 const data = JSON.parse(fs.readFileSync(new URL('../public/data/drops.json', import.meta.url), 'utf8'));
 
@@ -59,4 +60,87 @@ test('common items are searchable by English and Chinese names', () => {
     data.items.filter((item) => /[\u4e00-\u9fff]/.test(item.zh)).length > data.items.length - 15,
     'too many items are missing Chinese names',
   );
+});
+
+test('location search returns every drop from that location', () => {
+  const result = searchDrops(data, 'Cambria', 30);
+  const expected = data.items.filter((item) => item.sources.some((source) => (
+    source.source.includes('Earth/Cambria')
+  )));
+  assert.equal(result.locationMatches, expected.length);
+  assert.ok(result.locationMatches > 0);
+  assert.equal(result.locationItems.length, expected.length);
+  assert.equal(result.items.length, expected.length);
+  for (const item of expected) {
+    const match = result.locationItems.find((entry) => entry.item === item);
+    assert.ok(match, item.en);
+    assert.ok(match.sources.length > 0);
+    assert.ok(match.sources.every((source) => source.source.includes('Cambria')));
+  }
+});
+
+test('location search is not capped at the item-search limit', () => {
+  const result = searchDrops(data, 'Saturn', 30);
+  const expected = data.items.filter((item) => item.sources.some((source) => (
+    source.source.includes('Saturn')
+  )));
+  assert.ok(result.locationMatches > 30);
+  assert.equal(result.locationMatches, expected.length);
+  for (const item of expected) {
+    assert.ok(result.items.some((entry) => entry.item === item), item.en);
+  }
+});
+
+test('location search supports partial location names', () => {
+  const result = searchDrops(data, 'Camb', 30);
+  assert.ok(result.locationMatches > 0);
+  assert.ok(result.items.some((entry) => (
+    entry.sources.some((source) => source.source.includes('Cambria'))
+  )));
+});
+
+test('location search accepts Chinese location names', () => {
+  const english = searchDrops(data, 'Earth/Cambria', 30);
+  const chinese = searchDrops(data, '地球/Cambria', 30);
+  assert.equal(chinese.locationMatches, english.locationMatches);
+  assert.deepEqual(
+    chinese.items.map((entry) => entry.item.en).sort(),
+    english.items.map((entry) => entry.item.en).sort(),
+  );
+});
+
+test('exact item names and location drops can both be shown', () => {
+  const result = searchDrops(data, 'Kuva', 30);
+  assert.equal(result.items[0].item.en, 'Kuva');
+  assert.ok(result.locationMatches > 30);
+  const expected = data.items.filter((item) => item.sources.some((source) => (
+    source.source.includes('Kuva')
+  )));
+  for (const item of expected) {
+    assert.ok(result.items.some((entry) => entry.item === item), item.en);
+  }
+});
+
+test('item-name searches do not accidentally become location searches', () => {
+  const result = searchDrops(data, 'Forma', 30);
+  assert.equal(result.items[0].item.en, 'Forma');
+  assert.equal(result.locationMatches, 0);
+  assert.equal(result.items.length, 1);
+});
+
+test('single-character item queries do not trigger the location table', () => {
+  const result = searchDrops(data, 'a', 30);
+  assert.equal(result.locationMatches, 0);
+  assert.equal(result.locationItems.length, 0);
+  assert.equal(result.items.length, 30);
+});
+
+test('location table rarity labels are localized in Chinese', () => {
+  const zh = JSON.parse(fs.readFileSync(new URL('../public/locales/zh-CN.json', import.meta.url), 'utf8'));
+  assert.equal(zh['drops.rarity.common'], '常见');
+  assert.equal(zh['drops.rarity.uncommon'], '罕见');
+  assert.equal(zh['drops.rarity.rare'], '稀有');
+  assert.equal(zh['drops.rarity.veryCommon'], '非常常见');
+  assert.equal(zh['drops.rarity.legendary'], '传说');
+  assert.equal(zh['drops.rarity.ultraRare'], '超稀有');
 });

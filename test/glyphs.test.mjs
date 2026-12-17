@@ -107,6 +107,19 @@ test('Aztecross uses the free promo code', () => {
   assert.deepEqual(glyph.ways, [{ tier: 'free', channel: 'code', code: 'AZTECROSS' }]);
 });
 
+test('Legendary Elof Glyph II uses the official localized name and promo code', () => {
+  const glyph = data.glyphs.find((item) => item.en === 'Legendary Elof Glyph II');
+  assert.ok(glyph);
+  assert.equal(glyph.name, '传奇 Elof 浮印 II');
+  assert.equal(glyph.id, 'g-2bb31d4f1884');
+  assert.equal(
+    glyph.uniqueName,
+    '/Lotus/Types/StoreItems/AvatarImages/AvatarImageLegendaryGlyphElof',
+  );
+  assert.deepEqual(glyph.ways, [{ tier: 'free', channel: 'exclusive', code: 'POTOOSAYSHI' }]);
+  assert.ok(fs.existsSync(path.join(imageDir, `${glyph.id}.webp`)));
+});
+
 test('glyph images are WebP files', () => {
   const sample = data.glyphs.slice(0, 12);
   for (const glyph of sample) {
