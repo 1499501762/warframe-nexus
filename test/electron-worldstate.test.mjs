@@ -54,7 +54,11 @@ test('desktop worldstate falls back when Render times out', async () => {
   let officialCalls = 0;
   const client = createWorldstateClient({
     fetchImpl: (_url, options) => new Promise((_resolve, reject) => {
-      options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+      const guard = setTimeout(() => reject(new Error('mock timeout signal did not fire')), 1000);
+      options.signal.addEventListener('abort', () => {
+        clearTimeout(guard);
+        reject(options.signal.reason);
+      }, { once: true });
     }),
     loadOfficial: async () => { officialCalls += 1; return { data: WORLDSTATE }; },
     renderApiBase: 'https://render.example',

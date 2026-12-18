@@ -47,7 +47,11 @@ test('desktop main process reports official Riven HTTP and timeout errors', asyn
   await assert.rejects(
     fetchRivenTradeText({
       fetchImpl: (_url, options) => new Promise((_resolve, reject) => {
-        options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+        const guard = setTimeout(() => reject(new Error('mock timeout signal did not fire')), 1000);
+        options.signal.addEventListener('abort', () => {
+          clearTimeout(guard);
+          reject(options.signal.reason);
+        }, { once: true });
       }),
       timeoutMs: 20,
     }),
