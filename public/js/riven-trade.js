@@ -178,6 +178,18 @@ export function parseRivenTradeData(source) {
 
 /** Fetch the weekly file and use its Last-Modified header as the data date. */
 export async function fetchRivenTradeData(fetchImpl = globalThis.fetch) {
+  const desktop = globalThis.wfNexusDesktop;
+  if (typeof desktop?.getRivenTradeData === 'function') {
+    const remote = await desktop.getRivenTradeData();
+    if (!remote?.text) throw new Error('Official Riven trade data is empty');
+    const rows = parseRivenTradeData(remote.text);
+    if (!rows.length) throw new Error('Official Riven trade data is empty');
+    return {
+      rows,
+      updatedAt: remote.updatedAt ? new Date(remote.updatedAt) : null,
+      source: RIVEN_TRADE_URL,
+    };
+  }
   if (typeof fetchImpl !== 'function') throw new Error('Fetch is not available');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);

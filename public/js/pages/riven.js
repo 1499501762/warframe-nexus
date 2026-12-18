@@ -360,7 +360,7 @@ export function createRivenPage({ i18n }) {
   }
 
   function activateAnalysisTables() {
-    if (viewerOpen || !tableViewerMode) return;
+    if (!tableViewerMode) return;
     tableViewerMode = false;
     renderTables();
   }

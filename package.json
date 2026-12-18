@@ -1,9 +1,10 @@
 {
     "name": "warframe-nexus",
-    "version": "1.1.9",
+    "version": "1.2.0",
     "private": true,
     "license": "MIT",
     "type": "module",
+    "main": "electron/main.mjs",
     "description": "A bilingual Warframe utility hub for to-do tracking, live worldstate and bounty boards, arbitration, Riven analysis and trade data, glyphs, and drop tables.",
     "scripts": {
         "start": "node server.mjs",
@@ -14,18 +15,24 @@
         "build:pages": "node scripts/build-pages.mjs",
         "build:standalone": "node scripts/build-standalone.mjs",
         "build:arbitration": "node scripts/build-arbitration-nodes.mjs",
-        "build:drops": "node scripts/build-drops.mjs"
+        "build:drops": "node scripts/build-drops.mjs",
+        "desktop:start": "electron .",
+        "desktop:pack": "electron-builder --win dir --x64 --publish never",
+        "desktop:build": "electron-builder --win nsis --x64 --publish never"
     },
     "engines": {
         "node": ">=22.18.0"
     },
     "dependencies": {
+        "electron-updater": "^6.8.11",
         "reflect-metadata": "^0.2.2",
         "tesseract.js": "^7.0.0",
         "warframe-worldstate-data": "^3.21.4",
         "warframe-worldstate-parser": "^5.5.13"
     },
     "devDependencies": {
+        "electron": "^45.8.2",
+        "electron-builder": "^26.18.0",
         "rollup": "^4.68.8",
         "terser": "^5.51.4"
     }

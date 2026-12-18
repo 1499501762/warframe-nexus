@@ -10,6 +10,9 @@ Thumbs.db
 # Generated local test page; rebuild with npm run build:standalone.
 test.html
 
+# Local Electron build artifacts.
+dist-electron/
+
 
 # Local workspace instructions; keep out of the published repository.
 AGENTS.md

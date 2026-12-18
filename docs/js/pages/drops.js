@@ -1,7 +1,7 @@
 import { el } from '../dom.js';
 import { icon } from '../icons.js';
 import { loadVersionedJson } from '../versioned-data.js';
-import { searchDrops } from '../drops-search.js';
+import { chooseDropResultMode, searchDrops } from '../drops-search.js';
 
 const MAX_ITEMS = 30;
 
@@ -219,6 +219,7 @@ export function createDropsPage({ i18n, lang }) {
     onClick: () => {
       input.value = '';
       query = '';
+      forcedMode = null;
       clearButton.hidden = true;
       input.focus();
       render();
@@ -235,6 +236,29 @@ export function createDropsPage({ i18n, lang }) {
   );
 
   const status = el('p', { class: 'drops-status', attrs: { role: 'status', 'aria-live': 'polite' } });
+  const modeItemsButton = el('button', {
+    class: 'drops-mode-button',
+    type: 'button',
+    attrs: { 'aria-pressed': 'false' },
+  });
+  const modeLocationsButton = el('button', {
+    class: 'drops-mode-button',
+    type: 'button',
+    attrs: { 'aria-pressed': 'false' },
+  });
+  const modeBar = el('div', {
+    class: 'drops-result-modes',
+    hidden: true,
+    attrs: { role: 'group', 'aria-label': i18n.t('drops.resultModes') },
+  }, modeItemsButton, modeLocationsButton);
+  modeItemsButton.addEventListener('click', () => {
+    forcedMode = 'items';
+    render();
+  });
+  modeLocationsButton.addEventListener('click', () => {
+    forcedMode = 'location';
+    render();
+  });
   const results = el('div', {
     class: 'drops-results',
     id: 'drops-results',
@@ -258,11 +282,13 @@ export function createDropsPage({ i18n, lang }) {
     meta,
     empty,
     status,
+    modeBar,
     results,
   );
 
   let data = null;
   let query = '';
+  let forcedMode = null;
   let renderTimer = 0;
   let loading = true;
 
@@ -278,30 +304,48 @@ export function createDropsPage({ i18n, lang }) {
       results.replaceChildren();
       results.setAttribute('aria-busy', 'false');
       empty.hidden = false;
+      modeBar.hidden = true;
       setStatus('');
       return;
     }
     empty.hidden = true;
 
-    if (!result.items.length && !result.locationMatches) {
+    if (!result.itemResults.length && !result.locationMatches) {
       results.replaceChildren();
       results.setAttribute('aria-busy', 'false');
+      modeBar.hidden = true;
       setStatus(i18n.t('drops.noResults'));
       return;
     }
 
-    if (result.locationMatches) {
+    const hasItems = result.itemResults.length > 0;
+    const hasLocations = result.locationMatches > 0;
+    modeBar.hidden = !(hasItems && hasLocations);
+    if (!modeBar.hidden) {
+      modeItemsButton.textContent = i18n.t('drops.modeItems', { count: result.itemResults.length });
+      modeLocationsButton.textContent = i18n.t('drops.modeLocations', { count: result.locationItems.length });
+    }
+    let mode = forcedMode;
+    if (mode === 'items' && !hasItems) mode = null;
+    if (mode === 'location' && !hasLocations) mode = null;
+    if (!mode) mode = chooseDropResultMode(result);
+    modeItemsButton.classList.toggle('is-active', mode === 'items');
+    modeLocationsButton.classList.toggle('is-active', mode === 'location');
+    modeItemsButton.setAttribute('aria-pressed', String(mode === 'items'));
+    modeLocationsButton.setAttribute('aria-pressed', String(mode === 'location'));
+
+    if (mode === 'location') {
       results.replaceChildren(locationView(query.trim(), result.locationItems, i18n, lang));
       results.setAttribute('aria-busy', 'false');
       setStatus(i18n.t('drops.resultCount', { count: result.locationItems.length }));
       return;
     }
 
-    results.replaceChildren(...result.items.map(({ item, sources }) => resultCard(item, i18n, lang, sources)));
+    results.replaceChildren(...result.itemResults.map(({ item, sources }) => resultCard(item, i18n, lang, sources)));
     results.setAttribute('aria-busy', 'false');
-    setStatus(result.truncated
-      ? i18n.t(result.locationMatches ? 'drops.tooManyWithLocations' : 'drops.tooMany', { count: MAX_ITEMS })
-      : i18n.t('drops.resultCount', { count: result.items.length }));
+    setStatus(result.itemTruncated
+      ? i18n.t('drops.tooMany', { count: MAX_ITEMS })
+      : i18n.t('drops.resultCount', { count: result.itemResults.length }));
   }
 
   function scheduleRender() {
@@ -311,6 +355,7 @@ export function createDropsPage({ i18n, lang }) {
 
   input.addEventListener('input', () => {
     query = input.value;
+    forcedMode = null;
     clearButton.hidden = !input.value;
     scheduleRender();
   });

@@ -3,6 +3,7 @@
 A bilingual Warframe utility hub for daily and weekly to-do tracking, live worldstate and bounty boards, arbitration schedules, glyph acquisition lookup, drop tables, local Riven screenshot analysis, and global Riven trade data.
 
 [![Deploy Pages](https://github.com/zjm960929/warframe-nexus/actions/workflows/pages.yml/badge.svg)](https://github.com/zjm960929/warframe-nexus/actions/workflows/pages.yml)
+[![Build Windows desktop](https://github.com/zjm960929/warframe-nexus/actions/workflows/windows-desktop.yml/badge.svg)](https://github.com/zjm960929/warframe-nexus/actions/workflows/windows-desktop.yml)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.18-339933)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -16,6 +17,8 @@ English | [中文](README.zh.md)
 - [Usage](#usage)
 - [How it works](#how-it-works)
 - [Security and limitations](#security-and-limitations)
+- [Code signing policy](#code-signing-policy)
+- [Privacy](#privacy)
 - [Development](#development)
 - [Release](#release)
 - [Contributing](#contributing)
@@ -30,7 +33,7 @@ English | [中文](README.zh.md)
 - **Arbitration schedule**: current and next arbitration, a local-time grouped schedule, 1/3/7/30/90-day views, mission-type and enemy-faction filters, and inline type/faction badges.
 - **Riven calculator**: normal and spliced stat ranges by weapon type, Riven Mod rank, and stat count, with the fixed 1.20x disposition; the analysis follows the actual selected positive and negative stats. Upload or paste a Riven screenshot for local Tesseract OCR, then edit the detected weapon, attributes, and values before analysis. OCR needs an HTTP-served page because Tesseract uses Worker/WASM assets; use `npm start` or the deployed site. The analysis mode also shows the matching stat tables below, while the separate **Query attribute values** view can inspect any rank and attribute setup without changing the analysis. The **Riven trade data** view reads DE's weekly Riven market dataset and provides search, weapon-type, companion-weapon grouping, reroll-state, sorting, sample heat, and average/median/min/max platinum prices.
 - **Glyph Archive**: browse 1,724 official glyphs, search by name, promo code, or channel, filter by price type and channel, then open a detail view with channel and copyable codes. Images are served from Warframe Public Export and the game cache.
-- **Drop Table**: search 2,900 items by Chinese or English name and see every known source, real drop rate, rarity, and mod/resource drop chance. Search by location to switch to a location-titled drop table listing every matching item, source, drop rate, and localized rarity. Hover a rate to see the source chance and item chance separately. Data comes from DE's official drop-table page and names are localized with the game localization table.
+- **Drop Table**: search 2,900 items by Chinese or English name and see every known source, real drop rate, rarity, and mod/resource drop chance. Search by location to switch to a location-titled drop table listing every matching item, source, drop rate, and localized rarity; when a query matches both item names and locations, a result-type switch lets you choose. Hover a rate to see the source chance and item chance separately. Data comes from DE's official drop-table page and names are localized with the game localization table.
 - **Readable fissures**: normal fissures, Steel Path fissures, and Void Storms are sorted by era: Lith, Meso, Neo, Axi, Requiem, Omnia.
 - **Bilingual UI**: Chinese and English with saved language preference; light, dark, and system themes.
 - **Custom layout**: drag modules in the layout editor or directly on the page while editing, with live placement previews and animated reflow; mouse drags use native drag and touch drags use Pointer Events. Hidden-module actions, per-module visibility, completed-module temporary hiding, automatic restoration after content refresh, and unhide-completed/unhide-all/reset controls are saved in the browser. Each module also has a width menu (auto, 1/3, 1/2, 2/3, or full), and the arrangement switch offers compact masonry or row-aligned grids.
@@ -50,6 +53,10 @@ English | [中文](README.zh.md)
 Open <https://zjm960929.github.io/warframe-nexus/>.
 
 The hosted site can use a permitted Render API for live official data. When that API is unavailable, it falls back to the latest static snapshot generated during the Pages build.
+
+### Windows desktop app
+
+Download the Windows x64 installer from [GitHub Releases](https://github.com/zjm960929/warframe-nexus/releases). The installer targets Windows 10 and Windows 11 on x64.
 
 ### Local Node server
 
@@ -119,6 +126,28 @@ If the official feed is unavailable during a Pages build, the build reuses the c
 
 The optional repository variable `WF_NEXUS_API_BASE` configures the external API used by the hosted frontend. The variable should be the service root URL, without `/api/worldstate`. When it is absent, Pages uses static snapshots only.
 
+### Electron desktop app
+
+```bash
+npm ci
+npm run build:pages
+npm run desktop:start   # development launch
+npm run desktop:pack    # unpacked build in dist-electron
+npm run desktop:build   # Windows x64 NSIS installer in dist-electron
+```
+
+The Electron build loads the bundled `docs/` site from a local `wfnexus://app/` protocol. Static databases — localization terms, drop tables, glyphs and images, Steel Path incursions, arbitration schedules, static worldstate snapshots, and local OCR assets — are inside the app package. Renderer HTTP(S) requests are blocked. External `http`, `https`, and `mailto` links are handed to the system default browser or mail client with `shell.openExternal`.
+
+Worldstate data is requested by the Electron main process from Render first. If Render fails, times out, or returns malformed data, the main process requests the official DE or Tencent feed directly and parses it locally. If both sources fail, the UI continues with the bundled static snapshot. Riven trade data is fetched online by the main process from the official weekly Riven URL and passed to the renderer through IPC; it is not bundled.
+
+Packaged builds use `electron-updater` with the GitHub Releases provider. The app checks for updates after a short startup delay and every six hours, downloads an available update in the background, and shows a native restart prompt once it is downloaded. Choosing Later installs the downloaded update when the app quits. If an available update fails to download, a separate prompt suggests joining QQ group `1140291527` and offers a one-click copy button for the group number. Update checks are silent when offline or when no update exists.
+
+To publish an Electron update, create a published (not draft) GitHub Release whose tag has a higher semver than the installed version. Attach all three assets: the `Warframe-Nexus-<version>-x64.exe` installer, its `.blockmap`, and `latest.yml`. `npm run desktop:build` uses `--publish never`, so building locally does not create a GitHub Release. The generated `resources/app-update.yml` points to `zjm960929/warframe-nexus`.
+
+The [Windows desktop workflow](.github/workflows/windows-desktop.yml) builds and uploads the unsigned installer, `.blockmap`, and `latest.yml` as a GitHub Actions artifact. It runs on GitHub-hosted Windows runners for manual dispatches and `v*` tags. Signing will be added to this workflow after the SignPath Foundation application is approved.
+
+On Windows, pass `--config.directories.output=<a non-OneDrive directory>` to `electron-builder` if binaries or installers under a OneDrive folder fail to launch in your environment.
+
 ## Usage
 
 - Use the top navigation for **Home**, **To-do List**, **Worldstate**, **Arbitration Schedule**, **Riven Calculator**, **Glyph Archive**, and **Drop Table**.
@@ -158,6 +187,30 @@ api.warframe.com/cdn/worldState.php
 - **Arbitration data is static**: the hourly rotation table is bundled and can become outdated if the schedule changes.
 - **Steel Path incursions are bundled static data**: the six daily missions come from a generated local schedule, not a third-party API.
 - **No warranty**: this is an unofficial fan project and is not affiliated with Digital Extremes.
+
+## Code signing policy
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
+- Committers and reviewers: [@zjm960929](https://github.com/zjm960929)
+- Approvers: [@zjm960929](https://github.com/zjm960929)
+- Signing scope: official Windows x64 desktop installers and executables built from this repository.
+- Build and approval: Windows desktop builds are produced by GitHub Actions on GitHub-hosted runners. Every release requires manual approval before its signing request is submitted. Only artifacts built from this repository are signed.
+- Current status: Warframe Nexus is applying to SignPath Foundation. Windows releases remain unsigned until the application is approved.
+
+## Privacy
+
+Warframe Nexus does not require an account and does not include analytics, advertising, or telemetry.
+
+Depending on the version used, the application contacts these public services to provide functionality:
+
+- Render API for worldstate data, with direct fallback to the official Digital Extremes or Tencent worldstate feeds
+- The official weekly Warframe Riven trade dataset
+- GitHub Releases for automatic update checks
+
+The local OCR implementation runs on the user's computer and does not upload screenshots. External links are opened in the system browser or mail client only after the user clicks them. No personal information is intentionally collected by the project. As with any internet request, third-party service providers may receive standard request metadata such as IP addresses.
+
+The web version stores language, theme, layout, to-do state, and data caches locally in the browser. The desktop version stores its preferences and caches in the Electron user-data directory.
 
 ## Development
 
@@ -213,7 +266,7 @@ Then serve `docs/` through a static server and verify the main routes.
 
 ## Release
 
-The current release is **v1.1.9**.
+The current release is **v1.2.0**.
 
 1. Run `npm test`.
 2. Run `npm run build:pages` (refresh static data with `npm run build:data` or the relevant build script when data changed).
@@ -221,6 +274,7 @@ The current release is **v1.1.9**.
 4. Create an annotated tag matching `package.json`.
 5. Push `main` and the tag.
 6. Confirm the GitHub Pages workflow completed successfully.
+7. Confirm the Windows desktop workflow produced the installer artifact. Attach the installer, `.blockmap`, and `latest.yml` to the published GitHub Release when shipping an Electron update.
 
 ## Contributing
 

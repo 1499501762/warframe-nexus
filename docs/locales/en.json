@@ -628,5 +628,8 @@
   "drops.rarity.uncommon": "Uncommon",
   "drops.rarity.rare": "Rare",
   "drops.rarity.legendary": "Legendary",
-  "drops.rarity.ultraRare": "Ultra Rare"
+  "drops.rarity.ultraRare": "Ultra Rare",
+  "drops.resultModes": "Result type",
+  "drops.modeItems": "Item matches ({count})",
+  "drops.modeLocations": "Location drops ({count})"
 }

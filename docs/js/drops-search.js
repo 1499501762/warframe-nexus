@@ -52,7 +52,17 @@ function buildIndex(data) {
 export function searchDrops(data, rawQuery, maxItemMatches = 30) {
   const query = normalizeDropSearch(rawQuery);
   if (!query) {
-    return { query, items: [], locationItems: [], itemMatches: 0, locationMatches: 0, truncated: 0 };
+    return {
+      query,
+      items: [],
+      itemResults: [],
+      locationItems: [],
+      itemMatches: 0,
+      locationMatches: 0,
+      truncated: 0,
+      itemTruncated: 0,
+      hasExactItemMatch: false,
+    };
   }
   const locationQuery = normalizeDropLocation(rawQuery);
 
@@ -93,6 +103,11 @@ export function searchDrops(data, rawQuery, maxItemMatches = 30) {
   locationMatches.sort((a, b) => a.item.en.localeCompare(b.item.en, 'en'));
 
   const exactMatches = itemMatches.filter((match) => match.exact);
+  const itemResults = (exactMatches.length ? exactMatches : itemMatches.slice(0, maxItemMatches))
+    .map((match) => ({ item: match.entry.item, sources: match.entry.item.sources }));
+  const itemTruncated = exactMatches.length
+    ? 0
+    : Math.max(0, itemMatches.length - itemResults.length);
   const results = [];
   const seen = new Set();
   const add = (item, sources) => {
@@ -132,9 +147,26 @@ export function searchDrops(data, rawQuery, maxItemMatches = 30) {
   return {
     query,
     items: results,
+    itemResults,
     locationItems: locationMatches,
     itemMatches: itemMatches.length,
     locationMatches: locationMatches.length,
     truncated,
+    itemTruncated,
+    hasExactItemMatch: exactMatches.length > 0,
   };
+}
+
+/**
+ * Pick the default presentation. Exact item names always win, and item
+ * names win when they have substantially more matches than location rows.
+ * The UI still exposes a manual switch when both interpretations exist.
+ */
+export function chooseDropResultMode(result) {
+  const hasItems = Boolean(result.itemResults?.length);
+  const hasLocations = result.locationMatches > 0;
+  if (!hasItems) return hasLocations ? 'location' : 'items';
+  if (!hasLocations) return 'items';
+  if (result.hasExactItemMatch) return 'items';
+  return result.itemMatches > result.locationMatches ? 'items' : 'location';
 }

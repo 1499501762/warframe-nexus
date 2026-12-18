@@ -3,6 +3,7 @@
 一个简洁、双语、可自托管的 Warframe 实用工具站，集中提供待办事项、世界状态与赏金、仲裁时间表、浮印查询、掉落表、裂罅截图分析与全服裂罅交易数据。
 
 [![Deploy Pages](https://github.com/zjm960929/warframe-nexus/actions/workflows/pages.yml/badge.svg)](https://github.com/zjm960929/warframe-nexus/actions/workflows/pages.yml)
+[![Build Windows desktop](https://github.com/zjm960929/warframe-nexus/actions/workflows/windows-desktop.yml/badge.svg)](https://github.com/zjm960929/warframe-nexus/actions/workflows/windows-desktop.yml)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.18-339933)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -16,6 +17,8 @@
 - [使用](#使用)
 - [工作原理](#工作原理)
 - [安全与限制](#安全与限制)
+- [代码签名政策](#代码签名政策)
+- [隐私](#隐私)
 - [开发](#开发)
 - [发布](#发布)
 - [贡献](#贡献)
@@ -30,7 +33,7 @@
 - **仲裁时间表**：当前与下一场仲裁、本地时区的按日分组表、1/3/7/30/90 天范围、任务类型与敌人派系筛选，以及行内任务类型/派系胶囊。
 - **裂罅计算器**：按武器类型、裂罅 MOD 等级和属性数量查看普通与熔接属性的正面、负面区间，裂罅倾向固定为 1.20x；分析结果按实际选择的正面/负面属性计算。支持上传或粘贴游戏内裂罅 Mod 截图，通过浏览器本地 Tesseract OCR 识别武器、属性和数值，识别后可继续手动修改；OCR 需要 HTTP 页面以加载 Worker/WASM 资源，请使用 `npm start` 或部署后的站点。数据分析下方会同步显示当前设置对应的数值表；独立的 **查询属性数值** 模块可以检查任意等级和属性组合，不影响当前分析。新增 **裂罅交易数据** 视图，读取 DE 每周裂罅市场数据，支持搜索、武器类型、同伴武器归类、洗练状态与排序筛选，并显示样本热度及平均、中位、最低、最高白金价格。
 - **浮印大全**：收录 1,724 枚官方浮印，支持按名称、兑换码或获取渠道搜索，按价格类型与渠道筛选，查看详情并复制兑换码；图片来自 Warframe 官方 Public Export 与游戏缓存。
-- **掉落表**：收录 2,900 个物品，支持按中文或英文物品名搜索，查看所有已知来源、真实掉落率、稀有度以及 MOD / 资源掉落率；输入地点后会切换为以该地点为标题的掉落表，列出全部匹配物品、来源、掉落概率和中文稀有度。悬停真实掉落率可分别查看来源掉落率和物品掉落率。数据来自 DE 官方掉落表页面，名称使用游戏官方本地化表。
+- **掉落表**：收录 2,900 个物品，支持按中文或英文物品名搜索，查看所有已知来源、真实掉落率、稀有度以及 MOD / 资源掉落率；输入地点后会切换为以该地点为标题的掉落表，列出全部匹配物品、来源、掉落概率和中文稀有度；同时匹配到物品名和地点时可通过结果类型切换选择。悬停真实掉落率可分别查看来源掉落率和物品掉落率。数据来自 DE 官方掉落表页面，名称使用游戏官方本地化表。
 - **清晰的裂缝顺序**：普通裂缝、钢铁裂缝和虚空风暴都按古纪、前纪、中纪、后纪、安魂、全能排序。
 - **双语界面**：中文与 English，语言偏好保存在本地；支持浅色、深色和跟随系统主题。
 - **自定义布局**：在布局编辑器中拖动模块，或开启编辑后直接拖动页面中的真实模块；拖动时实时预览新位置，其它模块会动画让位。支持永久隐藏模块、逐模块显隐、已完成临时隐藏、内容刷新后自动恢复，以及取消隐藏已完成/取消隐藏所有/恢复默认按钮；顺序、宽度和隐藏状态都会保存在浏览器。每个模块支持自动、1/3、1/2、2/3、全宽，排列方式可切换紧凑或对齐。
@@ -50,6 +53,10 @@
 打开 <https://zjm960929.github.io/warframe-nexus/>。
 
 线上站点可以通过可用的 Render API 获取官方实时数据；API 不可用时，会回退到 Pages 构建时生成的静态快照。
+
+### Windows 桌面版
+
+从 [GitHub Releases](https://github.com/zjm960929/warframe-nexus/releases) 下载 Windows x64 安装包。安装包面向 Windows 10 与 Windows 11 x64。
 
 ### 本地 Node 服务器
 
@@ -119,6 +126,28 @@ npm run build:standalone
 
 可选仓库变量 `WF_NEXUS_API_BASE` 用于配置线上前端的外部 API。变量值应为服务根地址，不要带 `/api/worldstate`；未设置时 Pages 只使用静态快照。
 
+### Electron 桌面版
+
+```bash
+npm ci
+npm run build:pages
+npm run desktop:start   # 开发启动
+npm run desktop:pack    # 生成 dist-electron 下的未打包目录
+npm run desktop:build   # 生成 dist-electron 下的 Windows x64 NSIS 安装包
+```
+
+Electron 版本通过本地 `wfnexus://app/` 协议加载随包附带的 `docs/` 站点。术语表、掉落表、浮印与图片、钢铁之路侵袭、仲裁时间表、静态世界状态快照和本地 OCR 资源都保存在安装包内。渲染进程的 HTTP(S) 请求会被拦截；`http`、`https` 和 `mailto` 外部链接会通过 `shell.openExternal` 交给系统默认浏览器或邮件客户端打开。
+
+世界状态由 Electron 主进程先请求 Render；Render 失败、超时或返回无效数据时，主进程直接请求 DE 或腾讯官方源并在本地解析。两条路都失败时，界面继续使用内置静态快照。裂罅交易数据由主进程联网读取官方每周裂罅数据 URL，再通过 IPC 交给渲染进程解析；不再使用包内数据。
+
+打包版使用 `electron-updater` 的 GitHub Releases 更新源。应用启动一小段时间后检查更新，之后每六小时检查一次；有更新时在后台下载，下载完成后弹出原生重启提示。选择“稍后”时，更新会在退出应用时安装。已发现更新但下载失败时，会弹出单独的提示，建议加入 QQ 群 `1140291527` 下载更新包，并提供一键复制群号按钮。离线或没有更新时检查保持静默。
+
+发布 Electron 更新时，需要创建一个已发布的（非草稿）GitHub Release，tag 的语义版本必须高于已安装版本，并同时上传三个附件：`Warframe-Nexus-<version>-x64.exe` 安装包、对应的 `.blockmap` 和 `latest.yml`。`npm run desktop:build` 使用 `--publish never`，本地构建不会创建 GitHub Release。构建产物中的 `resources/app-update.yml` 指向 `zjm960929/warframe-nexus`。
+
+[Windows 桌面工作流](.github/workflows/windows-desktop.yml) 会构建未签名安装包、`.blockmap` 和 `latest.yml`，并作为 GitHub Actions artifact 上传。该工作流在 GitHub-hosted Windows runner 上运行，可由手动触发或 `v*` tag 触发。SignPath Foundation 申请获批后，签名步骤会加入这个工作流。
+
+在 Windows 上，如果 OneDrive 目录中的二进制或安装包无法启动，请给 `electron-builder` 传入 `--config.directories.output=<不在 OneDrive 的目录>`。
+
 ## 使用
 
 - 使用顶栏的 **主页**、**待办事项**、**世界状态**、**仲裁时间表**、**裂罅计算器**、**浮印大全** 和 **掉落表** 切换页面。
@@ -158,6 +187,30 @@ api.warframe.com/cdn/worldState.php
 - **仲裁数据是静态的**：内置的每小时轮换表在官方调整轮换时可能过期。
 - **钢铁之路侵袭为内置静态数据**：每日 6 个侵袭任务来自本地生成的规划表，不请求第三方 API。
 - **无担保**：这是非官方粉丝项目，与 Digital Extremes 无隶属关系。
+
+## 代码签名政策
+
+Windows 版本由 SignPath.io 提供免费代码签名，证书由 SignPath Foundation 提供。
+
+- 提交者与审核者：[@zjm960929](https://github.com/zjm960929)
+- 批准者：[@zjm960929](https://github.com/zjm960929)
+- 签名范围：由本仓库构建的官方 Windows x64 桌面安装包和可执行文件。
+- 构建与审批：Windows 桌面版本由 GitHub-hosted runner 上的 GitHub Actions 构建。每次发布在提交签名请求前都需要人工批准。只有本仓库构建的产物才会被签名。
+- 当前状态：Warframe Nexus 正在向 SignPath Foundation 提交申请；申请获批前，Windows 版本仍未签名。
+
+## 隐私
+
+Warframe Nexus 不需要账号，不包含分析、广告或遥测。
+
+根据所使用的版本，应用会为了实现功能联系以下公共服务：
+
+- Render API：获取世界状态数据；不可用时直接回退到 Digital Extremes 或腾讯官方世界状态源
+- 官方每周 Warframe 裂罅交易数据
+- GitHub Releases：检查自动更新
+
+本地 OCR 在用户电脑上运行，不会上传截图。外部链接只有在用户点击后才会通过系统浏览器或邮件客户端打开。项目不会主动收集个人信息。与其他任何互联网请求一样，第三方服务提供商可能收到 IP 地址等标准请求元数据。
+
+网页版会把语言、主题、布局、待办状态和数据缓存保存在浏览器本地；桌面版把偏好和缓存保存在 Electron 用户数据目录。
 
 ## 开发
 
@@ -213,7 +266,7 @@ npm run build:pages
 
 ## 发布
 
-当前版本为 **v1.1.9**。
+当前版本为 **v1.2.0**。
 
 1. 运行 `npm test`。
 2. 运行 `npm run build:pages`（数据有变化时先运行 `npm run build:data` 或对应构建脚本）。
@@ -221,6 +274,7 @@ npm run build:pages
 4. 创建与 `package.json` 一致的注释标签。
 5. 推送 `main` 与标签。
 6. 确认 GitHub Pages 工作流成功完成。
+7. 确认 Windows 桌面工作流已生成安装包产物。发布 Electron 更新时，把安装包、`.blockmap` 和 `latest.yml` 一起附加到已发布的 GitHub Release。
 
 ## 贡献
 

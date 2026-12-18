@@ -628,5 +628,8 @@
   "drops.rarity.uncommon": "罕见",
   "drops.rarity.rare": "稀有",
   "drops.rarity.legendary": "传说",
-  "drops.rarity.ultraRare": "超稀有"
+  "drops.rarity.ultraRare": "超稀有",
+  "drops.resultModes": "搜索结果类型",
+  "drops.modeItems": "物品匹配（{count}）",
+  "drops.modeLocations": "地点掉落（{count}）"
 }

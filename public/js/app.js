@@ -694,8 +694,31 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
     };
   }
 
+  const desktop = globalThis.wfNexusDesktop;
   let externalError = null;
-  const apiBase = externalApiBase();
+  if (typeof desktop?.fetchWorldstate === 'function') {
+    try {
+      const payload = await desktop.fetchWorldstate({ lang, region, fresh });
+      if (!payload || !payload.data) throw new Error('Malformed desktop worldstate response');
+      if (region === 'cn' && payload.meta?.region !== 'cn') {
+        throw new Error('Desktop API did not return China worldstate');
+      }
+      return {
+        raw: payload.data,
+        meta: {
+          ...(payload.meta || {}),
+          lang,
+          region,
+          static: false,
+        },
+      };
+    } catch (error) {
+      // The main process already tried Render and the official API. Falling
+      // through to the bundled snapshot keeps the desktop app useful offline.
+      externalError = error;
+    }
+  }
+  const apiBase = desktop ? null : externalApiBase();
   if (apiBase) {
     try {
       const base = apiBase.href.endsWith('/') ? apiBase.href : `${apiBase.href}/`;
@@ -723,7 +746,7 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
   }
 
   let serverError = null;
-  if (!staticMode) {
+  if (!staticMode && !desktop) {
     try {
       const url = new URL(`api/worldstate?lang=${encodeURIComponent(lang)}`, document.baseURI);
       url.searchParams.set('region', region);
@@ -751,7 +774,7 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
         region,
         stale: false,
         static: true,
-        serverStarting: Boolean(externalError),
+        serverStarting: !desktop && Boolean(externalError),
       },
     };
   } catch (staticError) {

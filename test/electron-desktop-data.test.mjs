@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { fetchRivenTradeText, OFFICIAL_RIVEN_TRADE_URL } from '../electron/riven-trade-client.mjs';
+import { fetchRivenTradeData } from '../public/js/riven-trade.js';
+
+const SAMPLE = `[
+  {
+    itemType: 'Rifle Riven Mod',
+    compatibility: null,
+    rerolled: false,
+    avg: 1,
+    stddev: 0,
+    min: 1,
+    max: 1,
+    pop: 1,
+    median: 1
+  }
+]`;
+
+test('desktop main process fetches the official weekly Riven payload', async () => {
+  const calls = [];
+  const result = await fetchRivenTradeText({
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options });
+      return new Response(SAMPLE, {
+        status: 200,
+        headers: { 'Last-Modified': 'Mon, 14 Dec 2026 01:00:03 GMT' },
+      });
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, OFFICIAL_RIVEN_TRADE_URL);
+  assert.equal(calls[0].options.cache, 'no-store');
+  assert.equal(result.text, SAMPLE);
+  assert.equal(result.updatedAt, '2026-12-14T01:00:03.000Z');
+  assert.equal(result.source, OFFICIAL_RIVEN_TRADE_URL);
+});
+
+test('desktop main process reports official Riven HTTP and timeout errors', async () => {
+  await assert.rejects(
+    fetchRivenTradeText({
+      fetchImpl: async () => new Response('unavailable', { status: 503 }),
+    }),
+    /HTTP 503/,
+  );
+  await assert.rejects(
+    fetchRivenTradeText({
+      fetchImpl: (_url, options) => new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+      }),
+      timeoutMs: 20,
+    }),
+    /timed out after 20ms/,
+  );
+});
+
+test('desktop Riven trade data is parsed from the official IPC text, not a package snapshot', async () => {
+  const previous = globalThis.wfNexusDesktop;
+  let rendererNetworkCalls = 0;
+  globalThis.wfNexusDesktop = {
+    getRivenTradeData: async () => ({
+      text: SAMPLE,
+      updatedAt: '2026-12-14T01:00:03.000Z',
+    }),
+  };
+  try {
+    const result = await fetchRivenTradeData(async () => {
+      rendererNetworkCalls += 1;
+      throw new Error('renderer must not fetch Riven trade data in Electron');
+    });
+    assert.equal(rendererNetworkCalls, 0);
+    assert.equal(result.rows.length, 1);
+    assert.equal(result.rows[0].itemType, 'Rifle Riven Mod');
+    assert.equal(result.updatedAt.toISOString(), '2026-12-14T01:00:03.000Z');
+  } finally {
+    if (previous === undefined) delete globalThis.wfNexusDesktop;
+    else globalThis.wfNexusDesktop = previous;
+  }
+});
+
+test('the Riven trade snapshot is not bundled in the package', () => {
+  assert.equal(fs.existsSync('public/data/riven-trade.json'), false);
+  assert.equal(fs.existsSync('docs/data/riven-trade.json'), false);
+});

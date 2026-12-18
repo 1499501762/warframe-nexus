@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { searchDrops } from '../public/js/drops-search.js';
+import { chooseDropResultMode, searchDrops } from '../public/js/drops-search.js';
 
 const data = JSON.parse(fs.readFileSync(new URL('../public/data/drops.json', import.meta.url), 'utf8'));
 
@@ -143,4 +143,30 @@ test('location table rarity labels are localized in Chinese', () => {
   assert.equal(zh['drops.rarity.veryCommon'], '非常常见');
   assert.equal(zh['drops.rarity.legendary'], '传说');
   assert.equal(zh['drops.rarity.ultraRare'], '超稀有');
+});
+
+test('Steel Essence search prioritizes the matching item over a source label', () => {
+  const result = searchDrops(data, '\u94a2\u94c1\u7cbe\u534e', 30);
+  assert.equal(result.hasExactItemMatch, true);
+  assert.equal(chooseDropResultMode(result), 'items');
+  assert.deepEqual(result.itemResults.map((entry) => entry.item.en), ['Steel Essence']);
+  const expected = data.items.find((item) => item.en === 'Steel Essence');
+  assert.equal(result.itemResults[0].sources.length, expected.sources.length);
+  assert.ok(result.itemResults[0].sources.length >= 14);
+  assert.equal(result.locationMatches, 1);
+});
+
+test('dominant item-name matches stay on item results instead of opening a location table', () => {
+  const result = searchDrops(data, 'Prime', 30);
+  assert.equal(chooseDropResultMode(result), 'items');
+  assert.ok(result.itemMatches > 100);
+  assert.ok(result.itemMatches > result.locationMatches);
+  assert.equal(result.itemResults.length, 30);
+});
+
+test('Saturn keeps its location table while exposing item results for the switch', () => {
+  const result = searchDrops(data, 'Saturn', 30);
+  assert.equal(chooseDropResultMode(result), 'location');
+  assert.ok(result.locationMatches > 30);
+  assert.ok(result.itemResults.length > 0);
 });

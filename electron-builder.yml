@@ -1,0 +1,38 @@
+appId: com.warframe.nexus
+productName: Warframe Nexus
+copyright: Copyright © Warframe Nexus contributors
+
+directories:
+  output: dist-electron
+  buildResources: electron/build
+
+files:
+  - electron/**
+  - src/official.mjs
+  - docs/**
+  - package.json
+
+asar: true
+
+publish:
+  - provider: github
+    owner: zjm960929
+    repo: warframe-nexus
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: electron/build/icon.ico
+  executableName: Warframe Nexus
+  artifactName: Warframe-Nexus-${version}-x64.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Warframe Nexus
+  deleteAppDataOnUninstall: false

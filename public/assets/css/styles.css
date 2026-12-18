@@ -7138,6 +7138,39 @@ html[data-theme="dark"] {
   font-size: 0.78rem;
 }
 
+.drops-result-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  max-width: 900px;
+}
+
+.drops-result-modes[hidden] {
+  display: none;
+}
+
+.drops-mode-button {
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.drops-mode-button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.drops-mode-button.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .drops-empty {
   display: grid;
   justify-items: center;
