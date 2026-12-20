@@ -18,6 +18,7 @@ does not replace them.
 | [Electron](https://github.com/electron/electron) | MIT | Windows desktop runtime; includes Chromium, Node.js, V8, and other third-party components under their respective licenses |
 | [electron-builder](https://github.com/electron-userland/electron-builder) | MIT | Windows installer and desktop build tooling |
 | [electron-updater](https://github.com/electron-userland/electron-builder) | MIT | GitHub Releases automatic updates |
+| [browse.wf](https://github.com/calamity-inc/browse.wf) | MIT | KIM dialogue graph data, simulator logic reference, palette exports, and color-similarity formula |
 
 The screenshot scanner runs OCR locally in the browser and desktop app. The
 selected image is not uploaded to an OCR service. The Tesseract runtime and
@@ -27,3 +28,38 @@ license notices in its packaged runtime.
 
 Warframe game data, names, and assets are property of Digital Extremes. This is
 an unofficial fan project and is not affiliated with Digital Extremes.
+
+## browse.wf
+
+The KIM dialogue graph structure is built from the public exports at
+<https://kim.browse.wf>; its dialogue text comes from Warframe's official
+localization TSV. The simulator's conversation traversal and the interactive
+flowchart renderer borrow from the browse.wf implementation. No flowchart SVG
+files are bundled or fetched; the page draws the diagram locally from the
+bundled graph.
+
+The palette dataset is built from browse.wf's public `ExportFlavour.json`
+export; palette names and descriptions come from Warframe's official
+localization TSV. The page's RED-weighted RGB similarity formula follows the
+browse.wf color picker implementation. Palette icons are read-only extracts
+from the local Warframe game cache made with ee-assets-export.
+
+Copyright (c) 2025 Calamity, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

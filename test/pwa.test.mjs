@@ -36,6 +36,8 @@ test('service worker avoids pre-caching large OCR and CSV assets', () => {
   assert.match(source, /assets\/ocr/);
   assert.match(source, /arbitration-schedule\.csv/);
   assert.match(source, /data\/arbitration\.json/);
+  assert.match(source, /data\/kim\.json/);
+  assert.match(source, /data\/palette\.json/);
   assert.match(source, /data\/steel-path-incursions\.json/);
   assert.match(source, /data\/terms\.zh\.json/);
   assert.match(source, /shouldBypassCache/);

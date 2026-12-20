@@ -156,7 +156,7 @@ export function parseRivenTradeData(source) {
   try {
     parsed = JSON.parse(rivenTradeJsonText(source));
   } catch (error) {
-    throw new Error(`Invalid Riven trade data: ${error.message}`);
+    throw new Error(`Invalid Riven trade data: ${error.message}`, { cause: error });
   }
   if (!Array.isArray(parsed)) throw new Error('Riven trade data must be an array');
 
@@ -191,23 +191,17 @@ export async function fetchRivenTradeData(fetchImpl = globalThis.fetch) {
     };
   }
   if (typeof fetchImpl !== 'function') throw new Error('Fetch is not available');
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000);
-  try {
-    const response = await fetchImpl(RIVEN_TRADE_URL, {
-      cache: 'no-cache',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new Error(`Riven trade request failed: ${response.status}`);
-    const rows = parseRivenTradeData(await response.text());
-    if (!rows.length) throw new Error('Riven trade data is empty');
-    const lastModified = response.headers?.get?.('last-modified');
-    const updatedAt = lastModified && Number.isFinite(Date.parse(lastModified))
-      ? new Date(lastModified)
-      : null;
-    return { rows, updatedAt, source: RIVEN_TRADE_URL };
-  } finally {
-    clearTimeout(timeout);
-  }
+  const response = await fetchImpl(RIVEN_TRADE_URL, {
+    cache: 'no-cache',
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error(`Riven trade request failed: ${response.status}`);
+  const rows = parseRivenTradeData(await response.text());
+  if (!rows.length) throw new Error('Riven trade data is empty');
+  const lastModified = response.headers?.get?.('last-modified');
+  const updatedAt = lastModified && Number.isFinite(Date.parse(lastModified))
+    ? new Date(lastModified)
+    : null;
+  return { rows, updatedAt, source: RIVEN_TRADE_URL };
 }

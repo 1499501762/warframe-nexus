@@ -10,8 +10,10 @@ test('committed versioned data files match their manifests', () => {
     ['arbitration.json', 'arbitration'],
     ['drops.json', 'drops'],
     ['steel-path-incursions.json', 'steelPath'],
+    ['kim.json', 'kim'],
+    ['palette.json', 'palette'],
   ];
-  assert.deepEqual(Object.keys(versions).sort(), ['arbitration', 'drops', 'steelPath', 'terms']);
+  assert.deepEqual(Object.keys(versions).sort(), ['arbitration', 'drops', 'kim', 'palette', 'steelPath', 'terms']);
   for (const [dataName, versionKey] of files) {
     const data = JSON.parse(fs.readFileSync(`public/data/${dataName}`, 'utf8'));
     assert.equal(data.meta?.version, computeDataVersion(data), dataName);

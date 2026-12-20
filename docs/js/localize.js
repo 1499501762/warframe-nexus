@@ -33,6 +33,7 @@ export function createLocalizer(lang, terms) {
   const isZh = lang === 'zh';
   const data = terms || {};
   const strings = data.strings || {};
+  const internalNames = data.internalNames || {};
   const nodes = data.nodes || {};
   const regions = data.regions || {};
   const missionTypes = data.missionTypes || {};
@@ -80,6 +81,14 @@ export function createLocalizer(lang, terms) {
     const hit = strings[key]
       || strings[withoutTerminalPunctuation]
       || strings[`${withoutTerminalPunctuation}.`];
+    return hit ? normalizeChineseCopy(fallbackText(hit)) : null;
+  }
+
+  function internalName(uniqueName) {
+    if (!isZh || !uniqueName) return null;
+    const leaf = String(uniqueName).split('/').filter(Boolean).pop() || '';
+    const id = leaf.replace(/[^A-Za-z0-9_']/g, '').toLowerCase();
+    const hit = id ? internalNames[id] : '';
     return hit ? normalizeChineseCopy(fallbackText(hit)) : null;
   }
 
@@ -140,10 +149,12 @@ export function createLocalizer(lang, terms) {
     return `${prefix} ${suffix}`;
   }
 
-  function item(value) {
+  function item(value, uniqueName = '') {
     let text = String(value ?? '').trim();
-    if (!text) return '';
     if (!isZh) return stripNumberGrouping(text);
+    const automatic = internalName(uniqueName);
+    if (automatic) return automatic;
+    if (!text) return '';
 
     const countMatch = /^(\d+)\s*[xX×]\s+(.+)$/.exec(text);
     if (countMatch) {
@@ -384,7 +395,10 @@ export function createLocalizer(lang, terms) {
       output.push(`${Number(rewardValue.credits)} ${isZh ? '现金' : 'Credits'}`);
     }
     for (const entry of Array.isArray(rewardValue.items) ? rewardValue.items : []) {
-      const name = item(entry.key || entry.name || entry.label || entry.type || '');
+      const name = item(
+        entry.key || entry.name || entry.label || entry.type || '',
+        entry.uniqueName || '',
+      );
       if (!name) continue;
       const count = Number(entry.count) || 1;
       output.push(count > 1 ? `${count} × ${name}` : name);

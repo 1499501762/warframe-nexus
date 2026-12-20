@@ -210,19 +210,21 @@ function normalizeReward(reward) {
     if (!item) continue;
     const name = item.key || item.type || '';
     const count = Number(item.count) || 1;
+    const uniqueName = typeof item === 'string' ? '' : String(item.uniqueName || '');
     const signature = `${name}|${count}`;
     if (!name || seen.has(signature)) continue;
     seen.add(signature);
-    items.push({ name, label: name, count });
+    items.push({ name, label: name, count, ...(uniqueName ? { uniqueName } : {}) });
   }
   for (const item of plain) {
     if (!item) continue;
     const name = typeof item === 'string' ? item : item.key || item.type || item.name || '';
     const count = typeof item === 'string' ? 1 : Number(item.count) || 1;
+    const uniqueName = typeof item === 'string' ? '' : String(item.uniqueName || '');
     const signature = `${name}|${count}`;
     if (!name || seen.has(signature)) continue;
     seen.add(signature);
-    items.push({ name, label: name, count });
+    items.push({ name, label: name, count, ...(uniqueName ? { uniqueName } : {}) });
   }
 
   return {
@@ -245,6 +247,7 @@ function normalizeRewardList(value) {
         name,
         label: name,
         count: Number(value.count) || 1,
+        ...(value.uniqueName ? { uniqueName: String(value.uniqueName) } : {}),
       }];
     }
   }
@@ -556,6 +559,7 @@ export function normalizeWorldstate(raw, now = new Date(), options = {}) {
   const darvo = darvoRaw && (!darvoRaw.expiry || remainingMs(darvoRaw.expiry, now) > 0)
     ? {
       item: darvoRaw.item || '',
+      uniqueName: darvoRaw.uniqueName || '',
       activation: darvoRaw.activation || '',
       discount: Number(darvoRaw.discount) || 0,
       originalPrice: Number(darvoRaw.originalPrice) || 0,

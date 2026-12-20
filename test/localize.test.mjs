@@ -136,7 +136,7 @@ test('Tau nodes use their official names and region', () => {
   assert.equal(loc.node('Coral (Perita)'), '珊瑚石（佩里塔）');
   assert.equal(loc.node('Basalt (Perita)'), '玄武岩（佩里塔）');
   assert.equal(loc.node('Void Cascade (Fornax)'), '虚空覆涌（熔城）');
-  assert.equal(loc.missionType('MT_CONVOY', 'Convoy'), '护送车队');
+  assert.equal(loc.missionType('MT_CONVOY', 'Convoy'), '车队');
   assert.equal(loc.faction('FC_TAU_SENTIENT', 'Fornax Drowners'), '熔城溺亡帮');
   assert.equal(loc.faction('FC_DAZANNAH', 'Sump Dazannah'), '污沼派达扎纳');
 });
@@ -172,5 +172,40 @@ test('Nightwave Steel Path challenge uses the official Chinese template', () => 
   assert.equal(
     loc.sentence('Complete 5 Steel Path Missions.'),
     '完成 5 场不同的钢铁之路任务。',
+  );
+});
+
+test('new alert rewards resolve automatically through their official uniqueName index', () => {
+  assert.equal(loc.item('Weapon Primary Arcane Unlocker'), 'Weapon Primary Arcane Unlocker');
+  assert.deepEqual(
+    loc.reward({
+      credits: 10000,
+      items: [
+        { name: 'Forma Umbra', uniqueName: '/Lotus/Types/Items/MiscItems/FormaUmbra', count: 1 },
+        { name: 'Weapon Primary Arcane Unlocker', uniqueName: '/Lotus/Types/Items/MiscItems/WeaponPrimaryArcaneUnlocker', count: 1 },
+        { name: 'Tau Fornax Dog Tag Ace', uniqueName: '/Lotus/Types/Gameplay/TauFornax/Resources/TauFornaxDogTagAce', count: 1 },
+        { name: 'Tau Fornax Resource Chips', uniqueName: '/Lotus/Types/Gameplay/TauFornax/Resources/TauFornaxResourceChips', count: 20000 },
+      ],
+    }),
+    ['10000 现金', 'Umbra Forma', '主要武器赋能槽连接器', '熔城联盟 A 牌', '20000 × 筹码'],
+  );
+});
+
+test('Public Export names and recipe results fill automatic mapping gaps', () => {
+  assert.equal(
+    loc.item('', '/Lotus/Types/Items/ShipDecos/CalibanBobbleHead'),
+    'Caliban 摇头娃娃',
+  );
+  assert.equal(
+    loc.item('Sentient Blueprint', '/Lotus/Types/Recipes/WarframeRecipes/SentientBlueprint'),
+    'Caliban 蓝图',
+  );
+  assert.equal(
+    loc.item('Sentient Systems Component', '/Lotus/Types/Recipes/WarframeRecipes/SentientSystemsComponent'),
+    'Caliban 系统',
+  );
+  assert.equal(
+    loc.item('Sentient Blueprint'),
+    'SENTIENT 蓝图',
   );
 });

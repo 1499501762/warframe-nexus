@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'wf-nexus-shell-v11';
-const DATA_CACHE = 'wf-nexus-data-v11';
+const SHELL_CACHE = 'wf-nexus-shell-v14';
+const DATA_CACHE = 'wf-nexus-data-v14';
 const SCOPE = self.registration.scope;
 
 function scoped(path) {
@@ -68,6 +68,8 @@ function shouldBypassCache(pathname) {
     || pathname.endsWith('/data/arbitration-schedule.csv')
     || pathname.endsWith('/data/arbitration.json')
     || pathname.endsWith('/data/drops.json')
+    || pathname.endsWith('/data/kim.json')
+    || pathname.endsWith('/data/palette.json')
     || pathname.endsWith('/data/steel-path-incursions.json')
     || pathname.endsWith('/data/terms.zh.json');
 }

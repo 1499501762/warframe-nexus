@@ -121,13 +121,13 @@ export function createArbitrationPage({ i18n, loc, schedule = null, error = null
     type: 'button',
     class: 'button button--ghost',
     text: '←',
-    attrs: { 'aria-label': i18n.t('arbitration.previousDay') },
+    attrs: { 'aria-label': `${i18n.t('arbitration.previousDay')} ←` },
   });
   const nextButton = el('button', {
     type: 'button',
     class: 'button button--ghost',
     text: '→',
-    attrs: { 'aria-label': i18n.t('arbitration.nextDay') },
+    attrs: { 'aria-label': `${i18n.t('arbitration.nextDay')} →` },
   });
   const todayButton = el('button', {
     type: 'button',

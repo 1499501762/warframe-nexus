@@ -31,6 +31,8 @@ export async function stampDataVersions(dataDir) {
   versions.terms = await stampJson(path.join(dataDir, 'terms.zh.json'), true);
   versions.drops = await stampJson(path.join(dataDir, 'drops.json'));
   versions.steelPath = await stampJson(path.join(dataDir, 'steel-path-incursions.json'));
+  versions.kim = await stampJson(path.join(dataDir, 'kim.json'));
+  versions.palette = await stampJson(path.join(dataDir, 'palette.json'));
 
   const schedule = await fs.readFile(
     path.join(dataDir, 'arbitration-schedule.csv'),
@@ -70,7 +72,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dataDir = path.resolve(process.argv[2] || path.join(ROOT, 'public', 'data'));
   stampDataVersions(dataDir).then((versions) => {
     console.log(`Stamped data versions in ${dataDir}`);
-    console.log(`  terms=${versions.terms} drops=${versions.drops} steel-path=${versions.steelPath} arbitration=${versions.arbitration}`);
+    console.log(`  terms=${versions.terms} drops=${versions.drops} steel-path=${versions.steelPath} arbitration=${versions.arbitration} kim=${versions.kim} palette=${versions.palette}`);
   }).catch((error) => {
     console.error('Could not stamp data versions:', error);
     process.exitCode = 1;

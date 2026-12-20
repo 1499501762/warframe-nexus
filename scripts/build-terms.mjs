@@ -94,13 +94,21 @@ const NAMESPACE_SCORES = [
   [/\/CircleOfHell\//, 100],
   [/\/EntratiLab\//, 100],
   [/\/1999\//, 95],
+  [/\/TauMafia\/[^/]*Name$/, 100],
+  [/\/TauFornaxUpgrades\/[^/]*Name$/, 100],
+  [/\/TauFornaxSyndicate\/[^/]*Name$/, 100],
+  [/\/TauFornaxSyndicate\/[^/]*Title\d*$/, 100],
+  [/\/TauFornaxBounties\/.*_Name$/, 100],
+  [/\/TauMafiaBounties\/.*_Name$/, 100],
   [/\/Syndicates\//, 95],
   [/\/Factions\//, 95],
   [/\/EnemyLeaders\//, 80],
   [/\/Mods\//, 80],
   [/\/Arcanes\//, 80],
+  [/\/Suits\/[^/]*Name$/, 100],
   [/\/Weapons\//, 85],
   [/\/Bosses\//, 100],
+  [/\/Bundles\/[^/]*Name$/, 95],
   [/\/Menu\/.*(?:Razorback|Fomorian|Armada)/, 110],
   [/\/Menu\/CraftingComponent_/, 90],
   [/\/Primes\/CraftingComponent_/, 90],
@@ -116,7 +124,6 @@ const NAMESPACE_DENY = [
   /\/Quest/,
   /\/Dojo/,
   /\/CapturaScenes\//,
-  /\/Bundles\//,
   /\/PrimeStore\//,
 ];
 
@@ -382,12 +389,31 @@ function main() {
   const all = new Map();
   const allowed = new Map();
   const templates = new Map();
+  const internalNameCandidates = new Map();
+
+  // Reward items expose an internal uniqueName such as
+  // /Lotus/Types/Items/MiscItems/WeaponPrimaryArcaneUnlocker. The
+  // localization table stores the same item under a key whose final path
+  // component is usually <leaf>Name (or the bare leaf). Build an automatic
+  // index from those official keys so new reward names do not need hand-written
+  // aliases when the API's display label differs from the localized text.
+  const addInternalName = (row) => {
+    const leaf = row.key.split('/').pop() || '';
+    const isNameKey = leaf.endsWith('Name');
+    const stem = isNameKey ? leaf.slice(0, -4) : leaf;
+    if (!/^[A-Za-z0-9_']+$/.test(stem)) return;
+    const id = stem.toLowerCase();
+    const candidates = internalNameCandidates.get(id) || [];
+    candidates.push({ zh: row.zh, priority: isNameKey ? 2 : 1 });
+    internalNameCandidates.set(id, candidates);
+  };
 
   for (const row of rows) {
     if (NAMESPACE_DENY.some((re) => re.test(row.key))) continue;
     if (!NAMESPACE_SCORES.some(([re]) => re.test(row.key))) continue;
     addTemplate(templates, row.key, row.en, row.zh);
     if (!isUsable(row.en, row.zh)) continue;
+    addInternalName(row);
     addCandidate(all, row.key, row.en, row.zh);
     addCandidate(allowed, row.key, row.en, row.zh);
   }
@@ -454,6 +480,33 @@ function main() {
     strings[key] = value.zh;
   }
   Object.assign(strings, MANUAL_TERMS);
+
+  const internalNames = {};
+  for (const [id, candidates] of internalNameCandidates) {
+    const bestPriority = Math.max(...candidates.map((candidate) => candidate.priority));
+    const values = new Set(candidates
+      .filter((candidate) => candidate.priority === bestPriority)
+      .map((candidate) => candidate.zh));
+    if (values.size === 1) internalNames[id] = [...values][0];
+  }
+
+  // Public Export's localized item exports fill gaps where the game
+  // localization table has no conventional Name key (for example some
+  // Warframe components and item categories). Its recipe records can also
+  // supply blueprint display names through resultType -> target item name.
+  // Keep the already-built official localization index as the priority.
+  let publicExportAdded = 0;
+  const publicExportNamesPath = path.join(ROOT, 'scripts', 'data', 'public-export.zh.json');
+  if (fs.existsSync(publicExportNamesPath)) {
+    const publicExportNames = JSON.parse(fs.readFileSync(publicExportNamesPath, 'utf8'));
+    for (const map of [publicExportNames.names, publicExportNames.recipeBlueprints]) {
+      for (const [id, zh] of Object.entries(map || {})) {
+        if (internalNames[id] || typeof zh !== 'string' || !zh) continue;
+        internalNames[id] = zh;
+        publicExportAdded += 1;
+      }
+    }
+  }
 
   const templateStrings = {};
   for (const [key, value] of templates) {
@@ -580,7 +633,11 @@ function main() {
 
   const nodes = {};
   for (const row of rows) {
-    if (!row.key.includes('/Locations/') && !/\/Zariman\/ZarimanNode/.test(row.key)) continue;
+    const isLocationRow = row.key.includes('/Locations/')
+      || /\/Zariman\/ZarimanNode/.test(row.key)
+      || /\/TauHighMoon\/Node/.test(row.key)
+      || /\/TauMafia\/Hub.*Name$/.test(row.key);
+    if (!isLocationRow) continue;
     if (!isUsable(row.en, row.zh)) continue;
     if (row.en.length > 50) continue;
     const key = normalize(row.en);
@@ -595,6 +652,7 @@ function main() {
       note: 'Official Simplified Chinese strings extracted with ee-localization. English fallback is retained when no direct entry exists.',
     },
     strings,
+    internalNames,
     templates: templateStrings,
     modifierFlavors,
     missionTypes,
@@ -659,6 +717,7 @@ function main() {
   console.log(`  mission types: ${Object.keys(missionTypes).length}`);
   console.log(`  bounty types: ${Object.keys(bountyTypes).length}`);
   console.log(`  nodes: ${Object.keys(nodes).length}`);
+  console.log(`  public export fallback names added: ${publicExportAdded}`);
   console.log(`  size: ${(size / 1024).toFixed(1)} KiB`);
 }
 

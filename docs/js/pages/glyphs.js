@@ -236,9 +236,8 @@ export function createGlyphsPage({ i18n, lang }) {
         el('button', {
           class: 'glyph-dialog__close-button',
           type: 'submit',
-          text: '×',
           attrs: { 'aria-label': i18n.t('glyphs.close') },
-        }),
+        }, icon('close')),
       ),
       el('div', { class: 'glyph-dialog__layout' },
         el('div', { class: 'glyph-dialog__visual' }, dialogArt),

@@ -34,7 +34,7 @@ test('loading labels use the unified loading text', () => {
 });
 
 test('every feature has bilingual card copy and keywords', () => {
-  for (const id of ['live', 'arbitration', 'riven', 'glyphs', 'colors', 'messenger', 'drops']) {
+  for (const id of ['live', 'arbitration', 'riven', 'glyphs', 'palette', 'kim', 'drops']) {
     for (const key of ['name', 'desc', 'keywords']) {
       assert.ok(zh[`feature.${id}.${key}`], `zh feature.${id}.${key}`);
       assert.ok(en[`feature.${id}.${key}`], `en feature.${id}.${key}`);

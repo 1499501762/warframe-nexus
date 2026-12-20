@@ -11,6 +11,8 @@ import { createLivePage } from './pages/live.js';
 import { createArbitrationPage } from './pages/arbitration.js';
 import { createRivenPage } from './pages/riven.js';
 import { createGlyphsPage } from './pages/glyphs.js';
+import { createKimPage } from './pages/kim.js';
+import { createPalettePage } from './pages/palette.js';
 import { createDropsPage, DROPS_UPDATED_EVENT } from './pages/drops.js';
 import { renderNotFound, renderPlaceholder } from './pages/placeholder.js';
 import { loadSteelPathIncursions } from './steel-path-incursions.js';
@@ -551,6 +553,24 @@ function renderRoute(options = {}) {
     state.page = page;
     setRouteView(page.node, { focus: options.focus !== false });
     setDocumentMeta(state.i18n.t('drops.title'), state.i18n.t('feature.drops.desc'));
+    state.pendingSection = null;
+    return;
+  }
+
+  if (feature.id === 'kim') {
+    const page = createKimPage({ i18n: state.i18n, lang: state.lang });
+    state.page = page;
+    setRouteView(page.node);
+    setDocumentMeta(state.i18n.t('kim.title'), state.i18n.t('feature.kim.desc'));
+    state.pendingSection = null;
+    return;
+  }
+
+  if (feature.id === 'palette') {
+    const page = createPalettePage({ i18n: state.i18n, lang: state.lang });
+    state.page = page;
+    setRouteView(page.node);
+    setDocumentMeta(state.i18n.t('palette.title'), state.i18n.t('feature.palette.desc'));
     state.pendingSection = null;
     return;
   }

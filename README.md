@@ -1,6 +1,6 @@
 # Warframe Nexus
 
-A bilingual Warframe utility hub for daily and weekly to-do tracking, live worldstate and bounty boards, arbitration schedules, glyph acquisition lookup, drop tables, local Riven screenshot analysis, and global Riven trade data.
+A bilingual Warframe utility hub for daily and weekly to-do tracking, live worldstate and bounty boards, arbitration schedules, glyph acquisition lookup, KIM dialogue search and simulation, color palette matching, drop tables, local Riven screenshot analysis, and global Riven trade data.
 
 [![Deploy Pages](https://github.com/zjm960929/warframe-nexus/actions/workflows/pages.yml/badge.svg)](https://github.com/zjm960929/warframe-nexus/actions/workflows/pages.yml)
 [![Build Windows desktop](https://github.com/zjm960929/warframe-nexus/actions/workflows/windows-desktop.yml/badge.svg)](https://github.com/zjm960929/warframe-nexus/actions/workflows/windows-desktop.yml)
@@ -33,12 +33,14 @@ English | [中文](README.zh.md)
 - **Arbitration schedule**: current and next arbitration, a local-time grouped schedule, 1/3/7/30/90-day views, mission-type and enemy-faction filters, and inline type/faction badges.
 - **Riven calculator**: normal and spliced stat ranges by weapon type, Riven Mod rank, and stat count, with the fixed 1.20x disposition; the analysis follows the actual selected positive and negative stats. Upload or paste a Riven screenshot for local Tesseract OCR, then edit the detected weapon, attributes, and values before analysis. OCR needs an HTTP-served page because Tesseract uses Worker/WASM assets; use `npm start` or the deployed site. The analysis mode also shows the matching stat tables below, while the separate **Query attribute values** view can inspect any rank and attribute setup without changing the analysis. The **Riven trade data** view reads DE's weekly Riven market dataset and provides search, weapon-type, companion-weapon grouping, reroll-state, sorting, sample heat, and average/median/min/max platinum prices.
 - **Glyph Archive**: browse 1,724 official glyphs, search by name, promo code, or channel, filter by price type and channel, then open a detail view with channel and copyable codes. Images are served from Warframe Public Export and the game cache.
+- **KIM messenger**: search the bundled 14-contact, 498-conversation KIM dialogue corpus by Chinese or English text and open grouped matches with speaker names. The simulator follows the original choice and condition branches, shows Chemistry deltas on the relevant messages, tracks the total for the run, and supports restarting and switching contacts or conversations. Flowcharts are generated in the browser from the bundled node graph and its positions using the same official-localization text, with mouse/touch drag panning, a zoom slider, and step zoom buttons; no static SVG files are stored. Dialogue text is built from Warframe's official localization TSV and bundled with the graph.
+- **Palette**: browse 89 official Warframe palettes (including 16 legacy variants) with localized names, official game-cache icons extracted via ee-assets-export, and 7,961 color swatches. Enter or pick a target color, compare every swatch, see the closest color in each palette and the top cross-palette matches, and click any swatch to set it as the new target. Palette data and the color-similarity formula come from browse.wf's public exports and are bundled locally.
 - **Drop Table**: search 2,900 items by Chinese or English name and see every known source, real drop rate, rarity, and mod/resource drop chance. Search by location to switch to a location-titled drop table listing every matching item, source, drop rate, and localized rarity; when a query matches both item names and locations, a result-type switch lets you choose. Hover a rate to see the source chance and item chance separately. Data comes from DE's official drop-table page and names are localized with the game localization table.
 - **Readable fissures**: normal fissures, Steel Path fissures, and Void Storms are sorted by era: Lith, Meso, Neo, Axi, Requiem, Omnia.
 - **Bilingual UI**: Chinese and English with saved language preference; light, dark, and system themes.
 - **Custom layout**: drag modules in the layout editor or directly on the page while editing, with live placement previews and animated reflow; mouse drags use native drag and touch drags use Pointer Events. Hidden-module actions, per-module visibility, completed-module temporary hiding, automatic restoration after content refresh, and unhide-completed/unhide-all/reset controls are saved in the browser. Each module also has a width menu (auto, 1/3, 1/2, 2/3, or full), and the arrangement switch offers compact masonry or row-aligned grids.
 - **Responsive arrangement**: compact masonry fills gaps under short modules by default, or row alignment keeps each row at its tallest module; tablets use at most two columns.
-- **Installable PWA and versioned data cache**: IndexedDB stores versioned copies of the terminology, arbitration, drop-table, and Steel Path incursion data. Cached pages render immediately while a small `versions.json` manifest is checked in the background; changed data is downloaded into IndexedDB and applied silently while preserving scroll, filters, and focus. The service worker caches the app shell and worldstate snapshots and deliberately bypasses versioned data files. When a new worker is waiting, a persistent update banner offers **Update now** or **Later** instead of reloading unexpectedly.
+- **Installable PWA and versioned data cache**: IndexedDB stores versioned copies of the terminology, arbitration, drop-table, KIM dialogue, palette, and Steel Path incursion data. Cached pages render immediately while a small `versions.json` manifest is checked in the background; changed data is downloaded into IndexedDB and applied silently while preserving scroll, filters, and focus. The service worker caches the app shell and worldstate snapshots and deliberately bypasses versioned data files. When a new worker is waiting, a persistent update banner offers **Update now** or **Later** instead of reloading unexpectedly.
 
 ## Requirements
 
@@ -116,11 +118,13 @@ To let GitHub Pages use the Render service, set the repository variable `WF_NEXU
 npm ci
 npm test
 npm run build:drops
+npm run build:kim
+npm run build:palette
 npm run build:pages
 npm run build:standalone
 ```
 
-`build:drops` refreshes the official drop-table index. `build:pages` writes the static site to `docs/`. `build:standalone` writes the self-contained `test.html`.
+`build:drops` refreshes the official drop-table index. `build:kim` rebuilds the compact KIM dialogue dataset from the cached browse.wf graph exports plus the official localization TSV, stamps its content version, and updates `versions.json`. `build:palette` rebuilds the palette dataset from browse.wf's cached ExportFlavour export and the official localization TSV. `build:pages` writes the static site to `docs/`. `build:standalone` writes the self-contained `test.html`.
 
 If the official feed is unavailable during a Pages build, the build reuses the committed `worldstate.json` snapshot and continues.
 
@@ -131,12 +135,14 @@ The optional repository variable `WF_NEXUS_API_BASE` configures the external API
 ```bash
 npm ci
 npm run build:pages
-npm run desktop:start   # development launch
-npm run desktop:pack    # unpacked build in dist-electron
-npm run desktop:build   # Windows x64 NSIS installer in dist-electron
+npm run desktop:start   # optional local desktop launch for debugging
+npm run desktop:pack    # release preparation only: unpacked build in dist-electron
+npm run desktop:build   # release preparation only: Windows x64 NSIS installer
 ```
 
-The Electron build loads the bundled `docs/` site from a local `wfnexus://app/` protocol. Static databases — localization terms, drop tables, glyphs and images, Steel Path incursions, arbitration schedules, static worldstate snapshots, and local OCR assets — are inside the app package. Renderer HTTP(S) requests are blocked. External `http`, `https`, and `mailto` links are handed to the system default browser or mail client with `shell.openExternal`.
+Daily development and testing use the web version: run `npm test`, `npm run build:pages`, and `npm run build:standalone`, then verify `test.html` or `docs/` in a browser. Do not build an Electron test installer for routine changes. Build the Electron installer only when the user is preparing to publish a new version.
+
+The Electron build loads the bundled `docs/` site from a local `wfnexus://app/` protocol. Static databases — localization terms, drop tables, glyphs and images, KIM dialogue data, palette data, Steel Path incursions, arbitration schedules, static worldstate snapshots, and local OCR assets — are inside the app package. Renderer HTTP(S) requests are blocked. External `http`, `https`, and `mailto` links are handed to the system default browser or mail client with `shell.openExternal`.
 
 Worldstate data is requested by the Electron main process from Render first. If Render fails, times out, or returns malformed data, the main process requests the official DE or Tencent feed directly and parses it locally. If both sources fail, the UI continues with the bundled static snapshot. Riven trade data is fetched online by the main process from the official weekly Riven URL and passed to the renderer through IPC; it is not bundled.
 
@@ -150,7 +156,7 @@ On Windows, pass `--config.directories.output=<a non-OneDrive directory>` to `el
 
 ## Usage
 
-- Use the top navigation for **Home**, **To-do List**, **Worldstate**, **Arbitration Schedule**, **Riven Calculator**, **Glyph Archive**, and **Drop Table**.
+- Use the top navigation for **Home**, **To-do List**, **Worldstate**, **Arbitration Schedule**, **Riven Calculator**, **Drop Table**, **Glyph Archive**, **Palette**, and **KIM Messenger**.
 - Use the language and theme switches in the header. Preferences are stored locally.
 - On the **Riven Calculator**, upload, drop, or paste a screenshot; local OCR fills the weapon, stats, and values. The analysis uses the actual selected positive and negative stats, and the separate **Query attribute values** view can inspect other rank/stat combinations without changing the analysis. Switch to **Riven trade data** for the weekly global market snapshot.
 - On **Worldstate**, use **Customize layout** to drag modules into a new order, including the seven bounty boards. Other modules animate out of the way while you hold the drag; modules on the page can be dragged directly while the editor is open. Use the width menu to resize each module, or press Alt + ↑/↓ with focus. Dragging near the top or bottom edge scrolls the page gradually. Countdowns update each minute, data refreshes every five minutes, and **Refresh data** requests a fresh response.
@@ -158,6 +164,8 @@ On Windows, pass `--config.directories.output=<a non-OneDrive directory>` to `el
 - Fissure modules are ordered by era, then by remaining time within the same era.
 - On **Arbitration Schedule**, change the date range and filter by mission type or enemy faction; mission type and faction badges stay inline with the node.
 - On **Glyph Archive**, search by name, promo code, or channel, filter the results, and open a glyph for its acquisition details and copyable redemption code.
+- On **Palette**, enter a HEX color or use the browser picker (or click a swatch) to set the target. The palette list re-ranks by peak similarity, the selected palette highlights its closest swatch, and the top eight cross-palette matches are shown. Filter by localized or English palette name and toggle legacy variants.
+- On **KIM Messenger**, search Chinese or English message text and choose **View flowchart** for an interactive local diagram (drag to pan with mouse or touch, zoom with the slider or step buttons) or **Open simulator** to replay that conversation. The simulator selects the contact and conversation, displays replies as chat bubbles with Chemistry changes, and presents branch controls until an ending is reached.
 - On **Drop Table**, search an item by Chinese or English name for source cards, or enter a location to switch to a location-titled table with every matching item, source, drop rate, and localized rarity. Hover a rate to see the original source and item chances.
 
 ## How it works
@@ -234,13 +242,17 @@ warframe-nexus/
       i18n.js                UI copy and date/countdown formatting
       riven-weapons.js       Official Riven weapon index
       steel-path-incursions.js  Bundled Steel Path incursion schedule
-      pages/                 Home, worldstate, arbitration, riven, glyphs, drops, placeholder
+      kim.js                 KIM search, conversation traversal, and simulator
+      palette.js             Palette parsing, similarity scoring, and color helpers
+      pages/                 Home, worldstate, arbitration, riven, glyphs, palette, KIM, drops, placeholder
     locales/                 en.json and zh-CN.json
-    data/                    Terms, arbitration tables, glyph index, and drop index
+    data/                    Terms, arbitration tables, glyph index, KIM dialogues, palettes, and drop index
   scripts/
     build-pages.mjs          Static Pages build
     build-standalone.mjs     Self-contained build
     build-drops.mjs          Official drop-table index build
+    build-kim.mjs            Compact KIM dialogue dataset build
+    build-palette.mjs        Palette and localized name dataset build
     build-arbitration-nodes.mjs
     build-terms.mjs
   docs/                      GitHub Pages output
@@ -254,7 +266,7 @@ npm ci
 npm test
 ```
 
-The Node test suite covers normalization, deterministic bounty generation, arbitration selection, localization, bilingual copy consistency, term mappings, fissure ordering, Riven scanning, Riven calculations, Riven trade parsing, glyph data integrity, and drop-table data integrity/localization.
+The Node test suite covers normalization, deterministic bounty generation, arbitration selection, localization, bilingual copy consistency, term mappings, fissure ordering, Riven scanning, Riven calculations, Riven trade parsing, glyph data integrity, KIM search/simulation across every bundled conversation, palette similarity/data coverage, and drop-table data integrity/localization.
 
 ### Local build smoke test
 
@@ -266,7 +278,7 @@ Then serve `docs/` through a static server and verify the main routes.
 
 ## Release
 
-The current release is **v1.2.0**.
+The current release is **v1.3.0**.
 
 1. Run `npm test`.
 2. Run `npm run build:pages` (refresh static data with `npm run build:data` or the relevant build script when data changed).

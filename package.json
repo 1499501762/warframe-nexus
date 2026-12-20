@@ -1,20 +1,23 @@
 {
     "name": "warframe-nexus",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "private": true,
     "license": "MIT",
     "type": "module",
     "main": "electron/main.mjs",
-    "description": "A bilingual Warframe utility hub for to-do tracking, live worldstate and bounty boards, arbitration, Riven analysis and trade data, glyphs, and drop tables.",
+    "description": "A bilingual Warframe utility hub for to-do tracking, live worldstate and bounty boards, arbitration, Riven analysis and trade data, glyphs, drop tables, palette color matching, and KIM messenger.",
     "scripts": {
         "start": "node server.mjs",
         "dev": "node --watch server.mjs",
         "test": "node --test",
         "build:terms": "node scripts/build-terms.mjs",
+        "build:public-export-names": "node scripts/build-public-export-names.mjs",
         "build:data": "node scripts/stamp-data-versions.mjs",
         "build:pages": "node scripts/build-pages.mjs",
         "build:standalone": "node scripts/build-standalone.mjs",
         "build:arbitration": "node scripts/build-arbitration-nodes.mjs",
+        "build:kim": "node scripts/build-kim.mjs",
+        "build:palette": "node scripts/build-palette.mjs",
         "build:drops": "node scripts/build-drops.mjs",
         "desktop:start": "electron .",
         "desktop:pack": "electron-builder --win dir --x64 --publish never",
@@ -27,8 +30,8 @@
         "electron-updater": "^6.8.11",
         "reflect-metadata": "^0.2.2",
         "tesseract.js": "^7.0.0",
-        "warframe-worldstate-data": "^3.21.4",
-        "warframe-worldstate-parser": "^5.5.13"
+        "warframe-worldstate-data": "^3.22.0",
+        "warframe-worldstate-parser": "^5.5.18"
     },
     "devDependencies": {
         "electron": "^45.8.2",

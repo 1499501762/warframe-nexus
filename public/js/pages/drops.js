@@ -195,10 +195,7 @@ function locationView(title, entries, i18n, lang) {
 }
 
 export function createDropsPage({ i18n, lang }) {
-  let resolveReady;
-  const ready = new Promise((resolve) => {
-    resolveReady = resolve;
-  });
+  const { promise: ready, resolve: resolveReady } = Promise.withResolvers();
   const input = el('input', {
     id: 'drops-search-input',
     class: 'search-input',

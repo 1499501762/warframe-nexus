@@ -753,7 +753,7 @@ function renderDarvo(model, i18n, loc) {
     ? el('div', { class: 'darvo-card' },
       el('div', { class: 'darvo-card__head' },
         el('div', { class: 'darvo-card__title' },
-          localized('h3', model.darvo.item, loc),
+          marked('h3', loc.item(model.darvo.item, model.darvo.uniqueName), loc),
           model.darvo.discount > 0
             ? badge(i18n.t('darvo.discount', { discount: model.darvo.discount }), 'gold')
             : null,
@@ -826,7 +826,7 @@ function renderVoidTrader(model, i18n, loc) {
     trader.active
       ? (trader.inventory.length
         ? el('ul', { class: 'trader-inventory' }, trader.inventory.map((item) => el('li', {},
-          el('span', { class: 'trader-inventory__name', text: loc.item(item.name) }),
+          el('span', { class: 'trader-inventory__name', text: loc.item(item.name, item.uniqueName) }),
           traderPrices(item, i18n),
         )))
         : emptyState(i18n.t('voidTrader.noInventory')))

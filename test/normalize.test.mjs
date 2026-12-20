@@ -48,7 +48,8 @@ function fixture() {
       yearIteration: 25,
     },
     dailyDeals: [{
-      item: 'Furax',
+      item: 'Viper',
+      uniqueName: '/Lotus/StoreItems/Weapons/Grineer/GrineerPistol/GrineerLightPistol',
       discount: 10,
       originalPrice: 125,
       salePrice: 112,
@@ -293,7 +294,11 @@ test('cycles and Darvo deal are normalised', () => {
   assert.equal(model.cycles[5].state, 'anger');
   assert.equal(model.cycles[6].id, 'hollvania');
   assert.equal(model.cycles[6].state, 'spring');
-  assert.equal(model.darvo.item, 'Furax');
+  assert.equal(model.darvo.item, 'Viper');
+  assert.equal(
+    model.darvo.uniqueName,
+    '/Lotus/StoreItems/Weapons/Grineer/GrineerPistol/GrineerLightPistol',
+  );
   assert.equal(model.darvo.salePrice, 112);
 
   const fall = fixture();
