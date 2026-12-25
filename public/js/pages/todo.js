@@ -752,6 +752,10 @@ export function createTodoPage({
       currentError = nextError || null;
       render();
     },
+    refreshDerived() {
+      if (!currentModel) return;
+      render();
+    },
     _cleanup() {
       disposed = true;
       window.clearTimeout(autoRefreshTimer);

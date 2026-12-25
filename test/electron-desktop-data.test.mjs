@@ -61,6 +61,79 @@ test('desktop main process fetches weapon stores from the same Render service', 
   assert.equal(payload.data.coda.offers[0].en, 'Coda Bubonico');
 });
 
+test('desktop weapon stores fall back to the local service when Render times out', async () => {
+  let localCalls = 0;
+  let disposeCalls = 0;
+  const localPayload = {
+    data: {
+      tenet: { offers: [{ en: 'Tenet Ferrox', element: 'Heat', bonus: 31 }] },
+      coda: { offers: [{ en: 'Coda Bubonico', element: 'Impact', bonus: 56.4 }] },
+    },
+    meta: {
+      source: 'vendor-rotation',
+      sources: { tenet: 'vendor-rotation', coda: 'vendor-rotation' },
+      stale: false,
+    },
+  };
+  const client = createWorldstateClient({
+    renderApiBase: 'https://render.example',
+    renderTimeoutMs: 20,
+    fetchImpl: (_url, options) => new Promise((_resolve, reject) => {
+      const guard = setTimeout(() => reject(new Error('mock timeout signal did not fire')), 1000);
+      options.signal.addEventListener('abort', () => {
+        clearTimeout(guard);
+        reject(options.signal.reason);
+      }, { once: true });
+    }),
+    loadOfficial: async () => { throw new Error('not used'); },
+    weaponStoreService: {
+      getEnvelope: async () => {
+        localCalls += 1;
+        return localPayload;
+      },
+      dispose: () => { disposeCalls += 1; },
+    },
+  });
+
+  const payload = await client.fetchWeaponStores();
+  assert.equal(localCalls, 1);
+  assert.deepEqual(payload.data, localPayload.data);
+  assert.equal(payload.meta.source, 'vendor-rotation');
+  assert.equal(payload.meta.desktopSource, 'local');
+  assert.equal(payload.meta.fallbackFromRender, true);
+  assert.match(payload.meta.fallbackReason, /timed out after 20ms/);
+
+  client.dispose();
+  assert.equal(disposeCalls, 1);
+});
+
+test('desktop weapon stores fall back to the local service after a Render error', async () => {
+  let localCalls = 0;
+  const client = createWorldstateClient({
+    renderApiBase: 'https://render.example',
+    fetchImpl: async () => new Response('unavailable', { status: 503 }),
+    loadOfficial: async () => { throw new Error('not used'); },
+    weaponStoreService: {
+      getEnvelope: async () => {
+        localCalls += 1;
+        return {
+          data: {
+            tenet: { offers: [{ en: 'Tenet Ferrox', element: 'Heat', bonus: 31 }] },
+            coda: { offers: [{ en: 'Coda Bubonico', element: 'Impact', bonus: 56.4 }] },
+          },
+          meta: { source: 'vendor-rotation' },
+        };
+      },
+      dispose: () => {},
+    },
+  });
+
+  const payload = await client.fetchWeaponStores();
+  assert.equal(localCalls, 1);
+  assert.equal(payload.meta.desktopSource, 'local');
+  assert.match(payload.meta.fallbackReason, /HTTP 503/);
+});
+
 test('desktop main process reports official Riven HTTP and timeout errors', async () => {
   await assert.rejects(
     fetchRivenTradeText({

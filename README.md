@@ -54,7 +54,7 @@ English | [中文](README.zh.md)
 
 Open <https://zjm960929.github.io/warframe-nexus/>.
 
-The hosted site can use a permitted Render API for live official data. When that API is unavailable, it falls back to the latest static snapshot generated during the Pages build.
+The hosted site can use a permitted Render API for live official data. The first live or to-do load renders the latest static snapshot if it is no more than five minutes old, then refreshes from the live API in the background. Live API requests use an 8-second timeout while static data requests keep the 25-second timeout. If the API is unavailable, the age-checked static snapshot remains on screen; an expired snapshot is discarded and the page shows its loading or unavailable state instead.
 
 ### Windows desktop app
 
@@ -146,7 +146,9 @@ Daily development and testing use the web version: run `npm test`, `npm run buil
 
 The Electron build loads the bundled `docs/` site from a local `wfnexus://app/` protocol. Static databases — localization terms, drop tables, glyphs and images, KIM dialogue data, palette data, Steel Path incursions, arbitration schedules, static worldstate snapshots, and local OCR assets — are inside the app package. Renderer HTTP(S) requests are blocked. External `http`, `https`, and `mailto` links are handed to the system default browser or mail client with `shell.openExternal`.
 
-Worldstate data is requested by the Electron main process from Render first. If Render fails, times out, or returns malformed data, the main process requests the official DE or Tencent feed directly and parses it locally. If both sources fail, the UI continues with the bundled static snapshot. Riven trade data is fetched online by the main process from the official weekly Riven URL and passed to the renderer through IPC; it is not bundled.
+Worldstate data is requested by the Electron main process from Render first. If Render fails, times out, or returns malformed data, the main process requests the official DE or Tencent feed directly and parses it locally. If both sources fail, the UI continues with the bundled static snapshot only while it is within the five-minute freshness window; otherwise it shows a loading or unavailable state. The Render attempt uses an 8-second default timeout, configurable with `WF_NEXUS_DESKTOP_RENDER_TIMEOUT_MS`. The renderer can display a fresh bundled snapshot while that live request is still in flight.
+
+Tenet/Coda weapon-store data is also requested from Render first. If that request fails, times out, or returns malformed data, the main process falls back to the local vendor-rotation/Warframe Wiki resolver used by the server, and finally to the bundled snapshot. Riven trade data is fetched online by the main process from the official weekly Riven URL and passed to the renderer through IPC; it is not bundled.
 
 Packaged builds use `electron-updater` with the GitHub Releases provider. The app checks for updates after a short startup delay and every six hours, downloads an available update in the background, and shows a native restart prompt once it is downloaded. Choosing Later installs the downloaded update when the app quits. If an available update fails to download, a separate prompt suggests joining QQ group `1140291527` and offers a one-click copy button for the group number. Update checks are silent when offline or when no update exists.
 
@@ -193,8 +195,8 @@ api.warframe.com/cdn/worldState.php
 - **Official data only**: the worldstate comes from Digital Extremes' public feed. No third-party worldstate API is used.
 - **No account access**: the project does not ask for a Warframe account, password, token, or game installation.
 - **Cloud egress may be blocked**: GitHub-hosted runners and some cloud providers receive HTTP 403 from the official endpoint. A deployment must test `/api/worldstate` before it is used by Pages.
-- **Render free tier sleeps**: the first request after inactivity can be slow; the frontend falls back to a static snapshot and shows a “server is starting” hint next to Refresh data.
-- **Static snapshots age**: the self-contained file and Pages fallback are build-time snapshots, not live data.
+- **Render free tier sleeps**: the first request after inactivity can be slow; the first render shows a fresh static snapshot, and if the 8-second live API request fails the snapshot remains with a “server is starting” hint next to Refresh data.
+- **Static snapshots age**: the self-contained file and Pages fallback are build-time snapshots, not live data. Snapshots older than five minutes are discarded instead of being displayed as current worldstate.
 - **Arbitration data is static**: the hourly rotation table is bundled and can become outdated if the schedule changes.
 - **Steel Path incursions are bundled static data**: the six daily missions come from a generated local schedule, not a third-party API.
 - **No warranty**: this is an unofficial fan project and is not affiliated with Digital Extremes.

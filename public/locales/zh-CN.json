@@ -31,6 +31,7 @@
   "common.less": "收起",
   "common.notAvailable": "暂无",
   "common.optional": "可选",
+  "common.snapshotExpired": "静态快照已过期，暂无可用数据。",
   "feature.live.name": "世界状态",
   "feature.live.desc": "世界时间、Darvo 特惠、午夜电波、仲裁、警报、入侵、活动、突击、执刑官猎杀、深层与时光科研，以及虚空裂缝。",
   "feature.live.keywords": "世界状态 实时 时钟 开放世界 地球 希图斯 奥布山谷 魔胎之境 扎里曼 双衍王境 Darvo 午夜电波 仲裁 警报 入侵 活动 突击 执刑官 深层科研 时光科研 裂缝 钢铁之路 虚空风暴 worldstate alerts invasions fissures sortie archon nightwave arbitration",
