@@ -1668,6 +1668,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let mergeCandidate = null;
   let mergeHoldTimer = 0;
   let tabDrag = null;
+  let tabPointerDrag = null;
   const AUTO_SCROLL_EDGE = 96;
   const AUTO_SCROLL_MAX = 8;
 
@@ -2517,6 +2518,99 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (insideBar) return;
     const currentGroup = groups.find((group) => group.id === current.groupId);
     if (currentGroup) removeTabFromGroup(currentGroup, key);
+  }
+
+  function startTabPointerDrag(event, group, key) {
+    if (event.pointerType === 'mouse') return;
+    if (event.isPrimary === false) return;
+    if (dragKey || tabDrag || resizeState || tabPointerDrag) return;
+    const button = event.currentTarget;
+    const ui = currentGroups.get(group.id);
+    if (!ui) return;
+    const pointerId = event.pointerId;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const wasDraggable = button.draggable;
+    const gesture = {
+      pointerId,
+      button,
+      groupId: group.id,
+      key,
+      moved: false,
+      ghost: null,
+      offsetX: 0,
+      offsetY: 0,
+      cleanup: null,
+    };
+    tabPointerDrag = gesture;
+    button.draggable = false;
+    const move = (moveEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      if (!gesture.moved) {
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
+        if (dragKey || tabDrag || resizeState) return;
+        gesture.moved = true;
+        tabDrag = {
+          groupId: group.id,
+          key,
+          x: moveEvent.clientX,
+          y: moveEvent.clientY,
+          button,
+        };
+        button.classList.add('is-dragging');
+        const rect = button.getBoundingClientRect();
+        gesture.offsetX = startX - rect.left;
+        gesture.offsetY = startY - rect.top;
+        const ghost = el('span', {
+          class: 'tab-drag-ghost',
+          text: button.textContent,
+          attrs: { 'aria-hidden': 'true' },
+        });
+        ghost.style.left = `${moveEvent.clientX - gesture.offsetX}px`;
+        ghost.style.top = `${moveEvent.clientY - gesture.offsetY}px`;
+        document.body.append(ghost);
+        gesture.ghost = ghost;
+      }
+      tabDrag.x = moveEvent.clientX;
+      tabDrag.y = moveEvent.clientY;
+      if (gesture.ghost) {
+        gesture.ghost.style.left = `${moveEvent.clientX - gesture.offsetX}px`;
+        gesture.ghost.style.top = `${moveEvent.clientY - gesture.offsetY}px`;
+      }
+      moveEvent.preventDefault();
+    };
+    const cleanup = () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', finish);
+      document.removeEventListener('pointercancel', cancel);
+      gesture.ghost?.remove();
+      gesture.ghost = null;
+      if (tabDrag && tabDrag.button === button) tabDrag = null;
+      button.classList.remove('is-dragging');
+      button.draggable = wasDraggable;
+      tabPointerDrag = null;
+    };
+    const finish = (endEvent) => {
+      if (endEvent.pointerId !== pointerId) return;
+      if (!gesture.moved) {
+        cleanup();
+        return;
+      }
+      tabDrag.x = endEvent.clientX;
+      tabDrag.y = endEvent.clientY;
+      endTabDrag(endEvent, key);
+      cleanup();
+    };
+    const cancel = (cancelEvent) => {
+      if (cancelEvent.pointerId !== pointerId) return;
+      cleanup();
+    };
+    gesture.cleanup = cleanup;
+    document.addEventListener('pointermove', move, { passive: false });
+    document.addEventListener('pointerup', finish);
+    document.addEventListener('pointercancel', cancel);
   }
 
   function startPointerDrag(event, key, node) {
@@ -3433,6 +3527,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       button.addEventListener('keydown', (event) => onGroupTabKeydown(event, group, key));
       button.addEventListener('dragstart', (event) => beginTabDrag(event, group, key));
       button.addEventListener('dragend', (event) => endTabDrag(event, key));
+      button.addEventListener('pointerdown', (event) => startTabPointerDrag(event, group, key));
       tabButtons.set(key, button);
       tablist.append(button);
     }
@@ -3582,6 +3677,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
 
   function applyLayout() {
     if (!currentModules) return;
+    tabPointerDrag?.cleanup?.();
     if (tabDrag) tabDrag = null;
     currentGroups = new Map();
     body.replaceChildren();
@@ -3859,6 +3955,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       weaponStoresAlive = false;
       endResize(false);
       endDrag(false);
+      tabPointerDrag?.cleanup?.();
       document.removeEventListener('dragover', onDocumentDragOver);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('storage', onCompletionStorageChange);

@@ -1986,6 +1986,7 @@ body.layout-editing {
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+  touch-action: none;
 }
 
 .tab-group__tab:hover {
@@ -2011,6 +2012,26 @@ body.layout-editing {
 
 .tab-group__tab.is-dragging {
   opacity: 0.5;
+}
+
+.tab-drag-ghost {
+  position: fixed;
+  z-index: 1000;
+  max-width: min(18rem, calc(100vw - 1rem));
+  padding: 0.35rem 0.7rem;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.55rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-strong);
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.95;
+  pointer-events: none;
 }
 
 .tab-group__tab:focus-visible,
