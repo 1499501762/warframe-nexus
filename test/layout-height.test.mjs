@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   clampModuleHeight,
   modulePageScrollTarget,
-  modulePageSnapTarget,
   modulePageState,
   modulePaginationActive,
   resizeHeightFromPointer,
@@ -101,6 +100,10 @@ test('page state reports pages and clamps at both ends', () => {
     page: 1,
     pages: 1,
   });
+  assert.deepEqual(modulePageState({ scrollTop: 50, clientHeight: 200, scrollHeight: 250 }), {
+    page: 2,
+    pages: 2,
+  });
 });
 
 test('page scroll target advances one page at a time and clamps at the end', () => {
@@ -114,17 +117,8 @@ test('page scroll target advances one page at a time and clamps at the end', () 
     modulePageScrollTarget({ clientHeight: 200, scrollHeight: 500, scrollTop: 200 }, 1),
     300,
   );
-});
-
-test('page sections snap to the nearest valid page boundary', () => {
-  const content = { clientHeight: 200, scrollHeight: 800 };
-  assert.equal(modulePageSnapTarget({ ...content, scrollTop: 0 }), 0);
-  assert.equal(modulePageSnapTarget({ ...content, scrollTop: 60 }), 0);
-  assert.equal(modulePageSnapTarget({ ...content, scrollTop: 181 }), 200);
-  assert.equal(modulePageSnapTarget({ ...content, scrollTop: 320 }), 400);
-  assert.equal(modulePageSnapTarget({ ...content, scrollTop: 999 }), 600);
   assert.equal(
-    modulePageSnapTarget({ clientHeight: 200, scrollHeight: 500, scrollTop: 280 }),
-    300,
+    modulePageScrollTarget({ clientHeight: 200, scrollHeight: 250, scrollTop: 0 }, 1),
+    50,
   );
 });

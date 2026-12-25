@@ -75,7 +75,6 @@ import {
 import {
   MAX_MODULE_HEIGHT,
   MIN_MODULE_HEIGHT,
-  modulePageSnapTarget,
   modulePageScrollTarget,
   modulePageState,
   modulePaginationActive,
@@ -3408,7 +3407,82 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     });
   }
 
-  function snapModulePageScroll(node) {
+  function isContentSnapBlock(element) {
+    if (!element) return false;
+    const display = getComputedStyle(element).display;
+    return display !== 'none' && display !== 'inline' && display !== 'contents';
+  }
+
+  function contentSnapUnit(element, content, viewportHeight) {
+    let current = element;
+    let firstBlock = null;
+    let fitting = null;
+    let repeated = null;
+    while (current && current !== content) {
+      if (content.contains(current) && isContentSnapBlock(current)) {
+        if (!firstBlock) firstBlock = current;
+        const height = current.getBoundingClientRect().height;
+        if (height > 0 && height <= viewportHeight + 0.5) {
+          fitting = current;
+          const parent = current.parentElement;
+          if (parent) {
+            let sharesTag = false;
+            for (const sibling of parent.children) {
+              if (
+                sibling === current
+                || sibling.tagName !== current.tagName
+                || (sibling.getAttribute('class') || '') !== (current.getAttribute('class') || '')
+              ) {
+                continue;
+              }
+              const style = getComputedStyle(sibling);
+              if (style.display === 'none' || style.visibility === 'hidden') continue;
+              sharesTag = true;
+              break;
+            }
+            if (sharesTag) repeated = current;
+          }
+        }
+      }
+      current = current.parentElement;
+    }
+    return { fit: repeated || fitting, tall: firstBlock };
+  }
+
+  function contentSnapTop(content, unit) {
+    const contentRect = content.getBoundingClientRect();
+    const unitRect = unit.getBoundingClientRect();
+    const top = content.scrollTop + unitRect.top - (contentRect.top + content.clientTop);
+    return Math.max(0, Math.min(Math.max(0, content.scrollHeight - content.clientHeight), top));
+  }
+
+  function pagedContentSnapTarget(node) {
+    const content = moduleContentNode(node);
+    if (!content) return null;
+    const viewportHeight = content.clientHeight;
+    if (!(viewportHeight > 0)) return null;
+    const rect = content.getBoundingClientRect();
+    const yOffsets = [1, 4, 8, 12, 16, 24, 32, 48];
+    const xRatios = [0.5, 0.25, 0.75, 0.1, 0.9];
+    let tallTarget = null;
+    for (const offset of yOffsets) {
+      if (offset >= viewportHeight) break;
+      const y = rect.top + content.clientTop + offset;
+      for (const ratio of xRatios) {
+        const x = rect.left + content.clientLeft + rect.width * ratio;
+        for (const hit of document.elementsFromPoint(x, y)) {
+          if (!content.contains(hit) || hit === content) continue;
+          const { fit, tall } = contentSnapUnit(hit, content, viewportHeight);
+          if (fit) return contentSnapTop(content, fit);
+          if (tall && tallTarget === null) tallTarget = contentSnapTop(content, tall);
+          break;
+        }
+      }
+    }
+    return tallTarget;
+  }
+
+  function snapModuleContentScroll(node) {
     const content = moduleContentNode(node);
     if (
       !content
@@ -3419,11 +3493,9 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
     const pageHeight = content.clientHeight;
     if (!(pageHeight > 0)) return;
-    const target = modulePageSnapTarget({
-      scrollTop: content.scrollTop,
-      clientHeight: pageHeight,
-      scrollHeight: content.scrollHeight,
-    });
+    if (content.scrollTop >= content.scrollHeight - pageHeight - 0.5) return;
+    const target = pagedContentSnapTarget(node);
+    if (target === null) return;
     if (Math.abs(content.scrollTop - target) < 1) return;
     content.scrollTo({
       top: target,
@@ -3467,7 +3539,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if ('onscrollend' in window) {
       content.addEventListener(
         'scrollend',
-        () => snapModulePageScroll(node),
+        () => snapModuleContentScroll(node),
         { passive: true },
       );
       return;
@@ -3477,7 +3549,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       if (pending) window.clearTimeout(pending);
       moduleScrollSnapTimers.set(node, window.setTimeout(() => {
         moduleScrollSnapTimers.delete(node);
-        snapModulePageScroll(node);
+        snapModuleContentScroll(node);
       }, 160));
     }, { passive: true });
   }
@@ -3676,7 +3748,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     } else {
       node.classList.add('is-paged');
       updateModulePagerStatus(node, pager || createModulePager(node));
-      snapModulePageScroll(node);
+      snapModuleContentScroll(node);
     }
     updateModuleScrollbar(node);
   }

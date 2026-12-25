@@ -65,7 +65,10 @@ export function modulePageState({
   const total = Math.max(1, Number(scrollHeight) || 0);
   const top = Number.isFinite(Number(scrollTop)) ? Number(scrollTop) : 0;
   const pages = Math.max(1, Math.ceil(total / height));
-  const page = Math.max(1, Math.min(pages, Math.floor((top + height * 0.5) / height) + 1));
+  const maxTop = Math.max(0, total - height);
+  const page = top >= maxTop - 0.5
+    ? pages
+    : Math.max(1, Math.min(pages, Math.floor((top + height * 0.5) / height) + 1));
   return { page, pages };
 }
 
@@ -79,24 +82,4 @@ export function modulePageScrollTarget({
   const state = modulePageState({ scrollTop, clientHeight: height, scrollHeight: total });
   const target = (state.page - 1 + Math.sign(Number(direction) || 0)) * height;
   return Math.max(0, Math.min(Math.max(0, total - height), target));
-}
-
-export function modulePageSnapTarget({
-  scrollTop,
-  clientHeight,
-  scrollHeight,
-}) {
-  const height = Math.max(1, Number(clientHeight) || 0);
-  const total = Math.max(1, Number(scrollHeight) || 0);
-  const top = Number.isFinite(Number(scrollTop)) ? Number(scrollTop) : 0;
-  const maxTop = Math.max(0, total - height);
-  const state = modulePageState({ scrollTop: top, clientHeight: height, scrollHeight: total });
-  const current = Math.min(maxTop, (state.page - 1) * height);
-  const previous = Math.min(maxTop, Math.max(0, (state.page - 2) * height));
-  const next = Math.min(maxTop, state.page * height);
-  let best = current;
-  for (const candidate of [previous, next]) {
-    if (Math.abs(top - candidate) < Math.abs(top - best)) best = candidate;
-  }
-  return best;
 }
