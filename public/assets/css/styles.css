@@ -1834,15 +1834,47 @@ body.layout-editing {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-}
-
-.module.has-custom-height.is-paged > .module__content {
   scrollbar-width: none;
 }
 
-.module.has-custom-height.is-paged > .module__content::-webkit-scrollbar {
+.module.has-custom-height > .module__content::-webkit-scrollbar {
   display: none;
+}
+
+.module.has-custom-height.has-overflow > .module-scrollbar {
+  display: block;
+}
+
+.module.has-custom-height.has-overflow.is-paged > .module-scrollbar {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.module-scrollbar {
+  position: absolute;
+  z-index: 8;
+  top: 0;
+  right: 0.3rem;
+  display: none;
+  width: 0.42rem;
+  background: transparent;
+  touch-action: none;
+}
+
+.module-scrollbar__thumb {
+  width: 100%;
+  border-radius: 999px;
+  background: var(--text-faint);
+  opacity: 0.75;
+  cursor: grab;
+  touch-action: none;
+  transition: background 120ms ease, opacity 120ms ease;
+}
+
+.module-scrollbar:hover .module-scrollbar__thumb,
+.module-scrollbar.is-dragging .module-scrollbar__thumb {
+  background: var(--accent);
+  opacity: 1;
 }
 
 .module-pager {
@@ -1914,6 +1946,11 @@ body.layout-editing {
   .module-pager__button {
     width: 2.2rem;
     height: 2.2rem;
+  }
+
+  .module-scrollbar {
+    right: 0.2rem;
+    width: 0.55rem;
   }
 }
 
@@ -2223,6 +2260,10 @@ body.layout-editing {
   .tab-group__progress-fill {
     transition: none;
   }
+}
+
+.drag-ghost .module-scrollbar {
+  display: none !important;
 }
 
 .layout-status {

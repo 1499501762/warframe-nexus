@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_TAB_INTERVAL_MS,
-  MERGE_HOLD_TOLERANCE,
+  DRAG_HOLD_MS,
+  DRAG_HOLD_TOLERANCE,
   clampTabIntervalMs,
+  dragHoldWithinTolerance,
   groupForModule,
   groupTabsAtAnchor,
   isMergeZonePoint,
-  mergeHoldWithinTolerance,
   mergeGroupTarget,
   nextGroupTab,
   normalizeGroups,
@@ -102,11 +103,12 @@ test('merge zones exclude an inset ring around each edge', () => {
   assert.equal(isMergeZonePoint({ left: 0, top: 0, width: 0, height: 0 }, 0, 0), false);
 });
 
-test('merge hold tolerance accepts small movement only', () => {
-  assert.equal(mergeHoldWithinTolerance({ x: 100, y: 100 }, { x: 105, y: 104 }), true);
+test('drag hold tolerance accepts small movement only', () => {
+  assert.equal(dragHoldWithinTolerance({ x: 100, y: 100 }, { x: 105, y: 104 }), true);
   assert.equal(
-    mergeHoldWithinTolerance({ x: 100, y: 100 }, { x: 100 + MERGE_HOLD_TOLERANCE + 1, y: 100 }),
+    dragHoldWithinTolerance({ x: 100, y: 100 }, { x: 100 + DRAG_HOLD_TOLERANCE + 1, y: 100 }),
     false,
   );
-  assert.equal(mergeHoldWithinTolerance(null, { x: 100, y: 100 }), false);
+  assert.equal(dragHoldWithinTolerance(null, { x: 100, y: 100 }), false);
+  assert.equal(DRAG_HOLD_MS, 300);
 });

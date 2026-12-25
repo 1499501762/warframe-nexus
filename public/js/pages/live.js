@@ -49,8 +49,8 @@ import {
   clampTabIntervalMs,
   DEFAULT_TAB_INTERVAL_MS,
   isMergeZonePoint,
-  MERGE_HOLD_MS,
-  mergeHoldWithinTolerance,
+  DRAG_HOLD_MS,
+  dragHoldWithinTolerance,
   groupForModule,
   groupTabsAtAnchor,
   mergeGroupTarget,
@@ -1667,6 +1667,9 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let mergeTarget = null;
   let mergeCandidate = null;
   let mergeHoldTimer = 0;
+  let reorderCandidate = null;
+  let reorderHoldTimer = 0;
+  let dragSettlePoint = null;
   let tabDrag = null;
   let tabPointerDrag = null;
   const AUTO_SCROLL_EDGE = 96;
@@ -2231,7 +2234,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       mergeCandidate
       && mergeCandidate.key === info.key
       && mergeCandidate.node === info.node
-      && mergeHoldWithinTolerance(mergeCandidate.point, point)
+      && dragHoldWithinTolerance(mergeCandidate.point, point)
     ) {
       return;
     }
@@ -2263,7 +2266,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       candidate.node.classList.remove('is-merge-candidate');
       mergeCandidate = null;
       setMergeTarget(current);
-    }, MERGE_HOLD_MS);
+    }, DRAG_HOLD_MS);
   }
 
   function setMergeTarget(info) {
@@ -2277,15 +2280,83 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
   }
 
+  function clearReorderCandidate() {
+    if (reorderHoldTimer) {
+      window.clearTimeout(reorderHoldTimer);
+      reorderHoldTimer = 0;
+    }
+    reorderCandidate = null;
+  }
+
+  function reorderAfterFor(info) {
+    const rect = info.node.getBoundingClientRect();
+    return info.isList
+      ? dragPointerX > rect.left + rect.width / 2
+      : dragPointerY > rect.top + rect.height / 2;
+  }
+
+  function startReorderCandidate(info, after) {
+    const point = { x: dragPointerX, y: dragPointerY };
+    if (
+      reorderCandidate
+      && reorderCandidate.key === info.key
+      && reorderCandidate.node === info.node
+      && reorderCandidate.after === after
+      && dragHoldWithinTolerance(reorderCandidate.point, point)
+    ) {
+      return;
+    }
+    clearReorderCandidate();
+    reorderCandidate = {
+      key: info.key,
+      node: info.node,
+      after,
+      point,
+    };
+    reorderHoldTimer = window.setTimeout(() => {
+      reorderHoldTimer = 0;
+      const candidate = reorderCandidate;
+      if (!candidate || !dragKey) {
+        clearReorderCandidate();
+        return;
+      }
+      const current = resolveDragTarget(document.elementFromPoint(dragPointerX, dragPointerY));
+      if (
+        !current
+        || current.key !== candidate.key
+        || current.node !== candidate.node
+        || (!current.isList && canMergeWith(current) && isMergeZone(current))
+        || reorderAfterFor(current) !== candidate.after
+      ) {
+        clearReorderCandidate();
+        return;
+      }
+      reorderCandidate = null;
+      previewReorder(dragKey, current.key, candidate.after);
+      dragSettlePoint = { x: dragPointerX, y: dragPointerY };
+    }, DRAG_HOLD_MS);
+  }
+
   function previewAtPoint() {
     if (!dragKey) return;
+    if (dragSettlePoint) {
+      if (dragHoldWithinTolerance(
+        dragSettlePoint,
+        { x: dragPointerX, y: dragPointerY },
+      )) {
+        return;
+      }
+      dragSettlePoint = null;
+    }
     const info = resolveDragTarget(document.elementFromPoint(dragPointerX, dragPointerY));
     if (!info) {
       clearMergeCandidate();
+      clearReorderCandidate();
       setMergeTarget(null);
       return;
     }
     if (!info.isList && canMergeWith(info) && isMergeZone(info)) {
+      clearReorderCandidate();
       if (mergeTarget && (mergeTarget.key !== info.key || mergeTarget.node !== info.node)) {
         setMergeTarget(null);
       }
@@ -2294,12 +2365,11 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
     clearMergeCandidate();
     setMergeTarget(null);
-    if (!info.key || info.key === dragKey) return;
-    const rect = info.node.getBoundingClientRect();
-    const after = info.isList
-      ? dragPointerX > rect.left + rect.width / 2
-      : dragPointerY > rect.top + rect.height / 2;
-    previewReorder(dragKey, info.key, after);
+    if (!info.key || info.key === dragKey) {
+      clearReorderCandidate();
+      return;
+    }
+    startReorderCandidate(info, reorderAfterFor(info));
   }
 
   function autoScrollStep() {
@@ -2434,6 +2504,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     const sourceKey = dragKey;
     const target = commit ? mergeTarget : null;
     clearMergeCandidate();
+    clearReorderCandidate();
+    dragSettlePoint = null;
     if (target) restorePreviewOrder();
     else if (commit) savePreview();
     if (mergeTarget?.node) mergeTarget.node.classList.remove('is-merge-target');
@@ -2455,6 +2527,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
 
   function startDragState(key, node, clientX, clientY) {
     clearMergeCandidate();
+    clearReorderCandidate();
+    dragSettlePoint = null;
     if (mergeTarget?.node) mergeTarget.node.classList.remove('is-merge-target');
     mergeTarget = null;
     dragKey = key;
@@ -2956,7 +3030,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       }
       node.append(content);
       content.addEventListener('scroll', () => {
-        if (node.classList.contains('is-paged')) updateModulePagerStatus(node);
+        updateModuleScrollFeedback(node);
       }, { passive: true });
     }
   }
@@ -2973,9 +3047,10 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function clearModuleHeight(node) {
-    node.classList.remove('has-custom-height', 'is-paged');
+    node.classList.remove('has-custom-height', 'is-paged', 'has-overflow');
     node.style.height = '';
     node.querySelector(':scope > .module-pager')?.remove();
+    node.querySelector(':scope > .module-scrollbar')?.remove();
   }
 
   function applyModuleHeights() {
@@ -3038,6 +3113,127 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     pager.dataset.pages = String(state.pages);
   }
 
+  function ensureModuleScrollbar(node) {
+    let scrollbar = node.querySelector(':scope > .module-scrollbar');
+    if (scrollbar) return scrollbar;
+    const thumb = el('div', { class: 'module-scrollbar__thumb' });
+    scrollbar = el('div', {
+      class: 'module-scrollbar',
+      attrs: { 'aria-hidden': 'true' },
+    }, thumb);
+    scrollbar.addEventListener(
+      'pointerdown',
+      (event) => startModuleScrollbarDrag(event, node, scrollbar),
+    );
+    scrollbar.addEventListener('dragstart', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    node.append(scrollbar);
+    return scrollbar;
+  }
+
+  function updateModuleScrollbarThumb(
+    node,
+    scrollbar = node.querySelector(':scope > .module-scrollbar'),
+  ) {
+    if (!scrollbar) return;
+    const content = moduleContentNode(node);
+    const thumb = scrollbar.querySelector('.module-scrollbar__thumb');
+    if (!content || !thumb) return;
+    const trackHeight = scrollbar.clientHeight;
+    const scrollHeight = content.scrollHeight;
+    const clientHeight = content.clientHeight;
+    if (trackHeight <= 0 || scrollHeight <= 0) return;
+    const thumbHeight = Math.max(
+      24,
+      Math.min(trackHeight, Math.round(trackHeight * (clientHeight / scrollHeight))),
+    );
+    thumb.style.height = `${thumbHeight}px`;
+    const travel = Math.max(1, trackHeight - thumbHeight);
+    const maxScroll = Math.max(0, scrollHeight - clientHeight);
+    const offset = maxScroll > 0
+      ? Math.min(travel, (content.scrollTop / maxScroll) * travel)
+      : 0;
+    thumb.style.transform = `translateY(${offset}px)`;
+  }
+
+  function updateModuleScrollbar(node) {
+    if (!node?.isConnected) return;
+    const content = moduleContentNode(node);
+    const scrollbar = node.querySelector(':scope > .module-scrollbar');
+    if (!node.classList.contains('has-custom-height') || !content) {
+      node.classList.remove('has-overflow');
+      scrollbar?.remove();
+      return;
+    }
+    const hasOverflow = content.scrollHeight > content.clientHeight + 1;
+    node.classList.toggle('has-overflow', hasOverflow);
+    if (!hasOverflow) return;
+    const track = ensureModuleScrollbar(node);
+    track.style.top = `${content.offsetTop}px`;
+    track.style.height = `${content.clientHeight}px`;
+    updateModuleScrollbarThumb(node, track);
+  }
+
+  function updateModuleScrollFeedback(node) {
+    updateModuleScrollbarThumb(node);
+    if (node.classList.contains('is-paged')) updateModulePagerStatus(node);
+  }
+
+  function startModuleScrollbarDrag(event, node, scrollbar) {
+    const content = moduleContentNode(node);
+    const thumb = scrollbar.querySelector('.module-scrollbar__thumb');
+    if (!content || !thumb) return;
+    if (event.isPrimary === false) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const pointerId = event.pointerId;
+    const thumbRect = thumb.getBoundingClientRect();
+    const trackRect = scrollbar.getBoundingClientRect();
+    const maxScroll = Math.max(0, content.scrollHeight - content.clientHeight);
+    const trackTravel = Math.max(1, trackRect.height - thumbRect.height);
+    if (!thumb.contains(event.target)) {
+      const targetTop = event.clientY - trackRect.top - thumbRect.height / 2;
+      const ratio = Math.min(1, Math.max(0, targetTop / trackTravel));
+      content.scrollTop = ratio * maxScroll;
+      return;
+    }
+    const startY = event.clientY;
+    const startScrollTop = content.scrollTop;
+    scrollbar.classList.add('is-dragging');
+    try {
+      thumb.setPointerCapture?.(pointerId);
+    } catch {
+      // Synthetic pointer events and older engines may not support capture.
+    }
+    const move = (moveEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      moveEvent.preventDefault();
+      const delta = (moveEvent.clientY - startY) * (maxScroll / trackTravel);
+      content.scrollTop = startScrollTop + delta;
+    };
+    const cleanup = () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', finish);
+      document.removeEventListener('pointercancel', finish);
+      scrollbar.classList.remove('is-dragging');
+      try {
+        thumb.releasePointerCapture?.(pointerId);
+      } catch {
+        // Ignore engines without pointer capture.
+      }
+    };
+    const finish = (finishEvent) => {
+      if (finishEvent.pointerId !== pointerId) return;
+      cleanup();
+    };
+    document.addEventListener('pointermove', move, { passive: false });
+    document.addEventListener('pointerup', finish);
+    document.addEventListener('pointercancel', finish);
+  }
+
   function createModulePager(node) {
     const name = moduleLabel(node);
     const pager = el('div', {
@@ -3083,18 +3279,18 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (!node?.isConnected) return;
     const content = moduleContentNode(node);
     const pager = node.querySelector(':scope > .module-pager');
-    if (!node.classList.contains('has-custom-height') || !content) {
+    if (
+      !node.classList.contains('has-custom-height')
+      || !content
+      || !modulePaginationActive(content.scrollHeight, node.getBoundingClientRect().height)
+    ) {
       node.classList.remove('is-paged');
       pager?.remove();
-      return;
+    } else {
+      node.classList.add('is-paged');
+      updateModulePagerStatus(node, pager || createModulePager(node));
     }
-    if (!modulePaginationActive(content.scrollHeight, node.getBoundingClientRect().height)) {
-      node.classList.remove('is-paged');
-      pager?.remove();
-      return;
-    }
-    node.classList.add('is-paged');
-    updateModulePagerStatus(node, pager || createModulePager(node));
+    updateModuleScrollbar(node);
   }
 
   function syncAllModuleOverflow() {
@@ -3634,7 +3830,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
     const content = el('div', { class: 'module__content' }, panelsHost);
     content.addEventListener('scroll', () => {
-      if (node.classList.contains('is-paged')) updateModulePagerStatus(node);
+      updateModuleScrollFeedback(node);
     }, { passive: true });
     const node = el('section', {
       class: `panel module tab-group module--${anchorModule.span}`,
