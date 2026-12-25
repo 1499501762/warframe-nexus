@@ -1,6 +1,7 @@
 export const MIN_MODULE_HEIGHT = 96;
 export const MAX_MODULE_HEIGHT = 12000;
 export const MODULE_HEIGHT_SNAP = 12;
+export const MODULE_HEIGHT_STEP = 12;
 
 export function clampModuleHeight(value, {
   min = MIN_MODULE_HEIGHT,
@@ -18,6 +19,7 @@ export function resizeHeightFromPointer({
   min = MIN_MODULE_HEIGHT,
   max = MAX_MODULE_HEIGHT,
   snap = MODULE_HEIGHT_SNAP,
+  step = MODULE_HEIGHT_STEP,
 }) {
   const start = clampModuleHeight(startHeight, { min, max });
   const delta = Number(deltaY);
@@ -30,7 +32,9 @@ export function resizeHeightFromPointer({
   ) {
     return { height: Math.round(defaultHeight), auto: true };
   }
-  return { height: clampModuleHeight(target, { min, max }), auto: false };
+  const stride = Number(step) > 0 ? Number(step) : MODULE_HEIGHT_STEP;
+  const snapped = Math.round(target / stride) * stride;
+  return { height: clampModuleHeight(snapped, { min, max }), auto: false };
 }
 
 export function modulePaginationActive(contentHeight, moduleHeight) {

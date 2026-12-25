@@ -3,6 +3,48 @@ export const MIN_TAB_INTERVAL_MS = 3_000;
 export const MAX_TAB_INTERVAL_MS = 300_000;
 export const DRAG_HOLD_MS = 150;
 export const DRAG_HOLD_TOLERANCE = 8;
+export const DEFAULT_GROUP_SEED_VERSION = '1';
+
+const DEFAULT_GROUP_DEFINITIONS = [
+  {
+    id: 'default-bounties',
+    tabs: [
+      'bountyCetus',
+      'bountySolaris',
+      'bountyEntrati',
+      'bountyZariman',
+      'bountyCavia',
+      'bountyHex',
+      'bountyFornax',
+    ],
+  },
+  {
+    id: 'default-archimedea',
+    tabs: ['archimedeaDeep', 'archimedeaTemporal'],
+  },
+  {
+    id: 'default-alerts',
+    tabs: ['alerts', 'invasions', 'steelPathIncursions', 'sortie', 'circuit', 'archon'],
+  },
+  {
+    id: 'default-shops',
+    tabs: ['nightwave', 'steelPathShop', 'tenetWeapons', 'codaWeapons', 'darvo'],
+  },
+  {
+    id: 'default-void',
+    tabs: ['fissuresNormal', 'fissuresSteel', 'fissuresStorm'],
+  },
+];
+
+export function defaultTabGroups() {
+  return DEFAULT_GROUP_DEFINITIONS.map((group) => ({
+    id: group.id,
+    tabs: [...group.tabs],
+    active: group.tabs[0],
+    autoSwitch: false,
+    intervalMs: DEFAULT_TAB_INTERVAL_MS,
+  }));
+}
 
 export function isCenterZonePoint(rect, x, y, insets = {}) {
   if (!rect || !(Number(rect.width) > 0) || !(Number(rect.height) > 0)) return false;
@@ -67,6 +109,17 @@ export function normalizeGroups(raw, validKeys = []) {
     });
   }
   return groups;
+}
+
+export function seedDefaultGroups(
+  rawGroups,
+  validKeys = [],
+  storedVersion = null,
+  currentVersion = DEFAULT_GROUP_SEED_VERSION,
+) {
+  const groups = normalizeGroups(rawGroups, validKeys);
+  if (storedVersion === currentVersion || groups.length > 0) return groups;
+  return normalizeGroups(defaultTabGroups(), validKeys);
 }
 
 export function groupForModule(groups, key) {

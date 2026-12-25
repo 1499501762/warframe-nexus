@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_GROUP_SEED_VERSION,
   DEFAULT_TAB_INTERVAL_MS,
   DRAG_HOLD_MS,
   DRAG_HOLD_TOLERANCE,
   clampTabIntervalMs,
+  defaultTabGroups,
   dragHoldWithinTolerance,
   groupForModule,
   groupTabsAtAnchor,
@@ -14,9 +16,48 @@ import {
   normalizeGroups,
   removeModuleFromGroup,
   reorderGroupTabs,
+  seedDefaultGroups,
 } from '../public/js/layout-groups.js';
 
 const modules = ['a', 'b', 'c', 'd'];
+
+test('default groups merge the requested modules in their specified order', () => {
+  const groups = defaultTabGroups();
+  assert.deepEqual(groups.map((group) => group.tabs), [
+    [
+      'bountyCetus',
+      'bountySolaris',
+      'bountyEntrati',
+      'bountyZariman',
+      'bountyCavia',
+      'bountyHex',
+      'bountyFornax',
+    ],
+    ['archimedeaDeep', 'archimedeaTemporal'],
+    ['alerts', 'invasions', 'steelPathIncursions', 'sortie', 'circuit', 'archon'],
+    ['nightwave', 'steelPathShop', 'tenetWeapons', 'codaWeapons', 'darvo'],
+    ['fissuresNormal', 'fissuresSteel', 'fissuresStorm'],
+  ]);
+  assert.ok(groups.every((group) => group.active === group.tabs[0]));
+  assert.ok(groups.every((group) => group.autoSwitch === false));
+  assert.ok(groups.every((group) => group.intervalMs === DEFAULT_TAB_INTERVAL_MS));
+  const allTabs = groups.flatMap((group) => group.tabs);
+  assert.equal(new Set(allTabs).size, allTabs.length);
+  assert.equal(new Set(groups.map((group) => group.id)).size, groups.length);
+});
+
+test('default groups seed only when no saved group choice exists', () => {
+  const validKeys = defaultTabGroups().flatMap((group) => group.tabs);
+  assert.equal(seedDefaultGroups([], validKeys, null).length, 5);
+  assert.equal(seedDefaultGroups([], validKeys, DEFAULT_GROUP_SEED_VERSION).length, 0);
+  const saved = [
+    { id: 'mine', tabs: ['alerts', 'sortie'] },
+  ];
+  assert.deepEqual(
+    seedDefaultGroups(saved, validKeys, null),
+    normalizeGroups(saved, validKeys),
+  );
+});
 
 test('persisted groups are validated and deduplicated', () => {
   const groups = normalizeGroups([

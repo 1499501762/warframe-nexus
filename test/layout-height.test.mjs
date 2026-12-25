@@ -35,7 +35,7 @@ test('height dragging snaps to the natural height and otherwise clamps the resul
     deltaY: -20,
     defaultHeight: 400,
     snap: 12,
-  }), { height: 380, auto: false });
+  }), { height: 384, auto: false });
   assert.deepEqual(resizeHeightFromPointer({
     startHeight: 100,
     deltaY: -100,
@@ -46,6 +46,21 @@ test('height dragging snaps to the natural height and otherwise clamps the resul
     deltaY: 11000,
     defaultHeight: 300,
   }), { height: 12000, auto: false });
+  assert.deepEqual(resizeHeightFromPointer({
+    startHeight: 400,
+    deltaY: 7,
+    defaultHeight: 700,
+  }), { height: 408, auto: false });
+  assert.deepEqual(resizeHeightFromPointer({
+    startHeight: 400,
+    deltaY: -7,
+    defaultHeight: 700,
+  }), { height: 396, auto: false });
+  assert.deepEqual(resizeHeightFromPointer({
+    startHeight: 100,
+    deltaY: -10,
+    defaultHeight: 300,
+  }), { height: 96, auto: false });
 });
 
 test('pagination starts when content length reaches twice the module height', () => {

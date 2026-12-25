@@ -47,7 +47,9 @@ import {
 } from '../layout-width.js';
 import {
   clampTabIntervalMs,
+  DEFAULT_GROUP_SEED_VERSION,
   DEFAULT_TAB_INTERVAL_MS,
+  defaultTabGroups,
   isCenterZonePoint,
   DRAG_HOLD_MS,
   dragHoldWithinTolerance,
@@ -58,6 +60,7 @@ import {
   normalizeGroups,
   removeModuleFromGroup,
   reorderGroupTabs,
+  seedDefaultGroups,
 } from '../layout-groups.js';
 import {
   horizontalGroupFor,
@@ -88,6 +91,7 @@ const ROW_GROUPS_KEY = 'wf-nexus-worldstate-layout-rows';
 const COMPLETED_KEY = WORLDSTATE_COMPLETED_KEY;
 const LAYOUT_VERSION_KEY = 'wf-nexus-worldstate-layout-version';
 const LAYOUT_VERSION = '13';
+const DEFAULT_GROUPS_VERSION_KEY = 'wf-nexus-worldstate-default-groups-version';
 
 const COMPLETABLE_MODULES = new Set([
   'arbitration', 'sortie', 'archon', 'nightwave', 'circuit',
@@ -369,7 +373,16 @@ function saveLayoutWidths(widths) {
 function loadTabGroups() {
   try {
     const parsed = JSON.parse(localStorage.getItem(GROUPS_KEY) || '[]');
-    const groups = normalizeGroups(parsed, [...MODULE_BY_KEY.keys()]);
+    const storedVersion = localStorage.getItem(DEFAULT_GROUPS_VERSION_KEY);
+    const groups = seedDefaultGroups(
+      parsed,
+      [...MODULE_BY_KEY.keys()],
+      storedVersion,
+      DEFAULT_GROUP_SEED_VERSION,
+    );
+    if (storedVersion !== DEFAULT_GROUP_SEED_VERSION) {
+      localStorage.setItem(DEFAULT_GROUPS_VERSION_KEY, DEFAULT_GROUP_SEED_VERSION);
+    }
     saveTabGroups(groups);
     return groups;
   } catch {
@@ -3293,7 +3306,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     const columns = bodyGridColumns();
     const gap = Number.parseFloat(getComputedStyle(body).columnGap) || 0;
     const width = body.getBoundingClientRect().width;
-    return { columns, pitch: (width + gap) / columns };
+    return { columns, gap, pitch: (width + gap) / columns };
   }
 
   function moduleContentNode(node) {
@@ -3347,6 +3360,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function naturalModuleHeight(node) {
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
     const previousHeight = node.style.height;
     const hadHeight = node.classList.contains('has-custom-height');
     const hadPager = node.classList.contains('is-paged');
@@ -3358,6 +3373,9 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       node.style.height = previousHeight;
     }
     if (hadPager) node.classList.add('is-paged');
+    if (window.scrollX !== scrollX || window.scrollY !== scrollY) {
+      window.scrollTo(scrollX, scrollY);
+    }
     return height;
   }
 
@@ -3640,21 +3658,29 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (mode === 'auto' && module.span !== 'flex') mode = 'height';
     event.preventDefault();
     event.stopPropagation();
-    const { columns, pitch } = layoutColumnPitch();
+    const { columns, pitch, gap } = layoutColumnPitch();
     if (mode !== 'height' && (!Number.isFinite(pitch) || pitch <= 0)) {
       if (mode === 'auto') mode = 'height';
       else return;
     }
     const startWidth = currentModuleWidth(node, module, columns);
-    const defaultHeight = naturalModuleHeight(node);
-    const startHeight = Number.isInteger(heightOverrides[key])
-      ? heightOverrides[key]
-      : defaultHeight;
+    const needsHeight = mode === 'height' || mode === 'auto';
+    const defaultHeight = needsHeight ? naturalModuleHeight(node) : null;
+    const startHeight = needsHeight
+      ? (Number.isInteger(heightOverrides[key]) ? heightOverrides[key] : defaultHeight)
+      : 0;
     const startX = event.clientX;
     const startY = event.clientY;
     const pointerId = event.pointerId;
     const originalWidthOverride = widthOverrides[key];
     const originalHeightOverride = heightOverrides[key];
+    const previewLabel = el('span', { class: 'module-resize-preview__label' });
+    const preview = el('div', {
+      class: 'module-resize-preview',
+      attrs: { 'aria-hidden': 'true' },
+    }, previewLabel);
+    preview.hidden = true;
+    node.append(preview);
     const state = {
       key,
       node,
@@ -3663,6 +3689,10 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       module,
       mode,
       startWidth,
+      columns,
+      pitch,
+      gap,
+      preview,
       pendingWidth: null,
       pendingHeight: null,
       originalWidthOverride,
@@ -3681,6 +3711,43 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     } catch {
       // Synthetic pointer events and older engines may not have capture.
     }
+
+    const updatePreview = () => {
+      const showWidth = state.mode === 'width' && state.pendingWidth !== null;
+      const showHeight = state.mode === 'height' && state.pendingHeight !== null;
+      if (!showWidth && !showHeight) {
+        preview.hidden = true;
+        return;
+      }
+      const nodeStyle = getComputedStyle(node);
+      const borderLeft = Number.parseFloat(nodeStyle.borderLeftWidth) || 0;
+      const borderTop = Number.parseFloat(nodeStyle.borderTopWidth) || 0;
+      const rect = node.getBoundingClientRect();
+      let width = rect.width;
+      let height = rect.height;
+      let label = '';
+      if (showWidth) {
+        const span = Math.max(
+          1,
+          Math.min(columns, Math.round((state.pendingWidth * columns) / 12)),
+        );
+        width = Math.max(1, span * pitch - gap);
+        label = widthLabel(state.pendingWidth);
+      } else {
+        height = state.pendingHeight.auto
+          ? Math.round(defaultHeight)
+          : state.pendingHeight.height;
+        label = state.pendingHeight.auto
+          ? i18n.t('layout.widthAuto')
+          : `${i18n.formatNumber(Math.round(height))} px`;
+      }
+      preview.style.left = `${-borderLeft}px`;
+      preview.style.top = `${-borderTop}px`;
+      preview.style.width = `${width}px`;
+      preview.style.height = `${height}px`;
+      previewLabel.textContent = label;
+      preview.hidden = false;
+    };
 
     const move = (moveEvent) => {
       if (moveEvent.pointerId !== pointerId) return;
@@ -3708,6 +3775,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
           defaultHeight,
         });
       }
+      updatePreview();
     };
     const onKeyDown = (keyEvent) => {
       if (keyEvent.key !== 'Escape') return;
@@ -3747,6 +3815,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     state.cleanup?.();
     node.classList.remove('is-resizing');
     body.classList.remove('is-resizing', 'is-resizing--width', 'is-resizing--height');
+    state.preview?.remove();
     if (node.isConnected) node.draggable = Boolean(editorOpen);
     if (!commit) {
       return;
@@ -3822,8 +3891,18 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     return node.getBoundingClientRect().height;
   }
 
+  // Measuring grid placement temporarily clears row spans, which can collapse
+  // the page and clamp window.scrollY. Restore it after the final placement.
+  function restoreWindowScroll(scrollX, scrollY) {
+    if (window.scrollX === scrollX && window.scrollY === scrollY) return;
+    body.getBoundingClientRect();
+    window.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' });
+  }
+
   function applyStandardLayout() {
     if (!currentModules || !body.isConnected) return;
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
     const blocks = layoutBlocksFromBody();
     if (!blocks.length) return;
     headingMetricCache.clear();
@@ -3859,6 +3938,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       bandRows = Math.max(bandRows, packed.rows.length);
       x += packed.width;
     }
+    restoreWindowScroll(scrollX, scrollY);
   }
 
   function scheduleMasonry() {
@@ -3879,6 +3959,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
    */
   function applyMasonry() {
     if (!currentModules || !body.isConnected) return;
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
     const blocks = layoutBlocksFromBody();
     if (!blocks.length) return;
     headingMetricCache.clear();
@@ -3987,6 +4069,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         heights[best.column + offset] = best.row + best.units;
       }
     }
+    restoreWindowScroll(scrollX, scrollY);
   }
 
   function clearEditingNode(node) {
@@ -4277,6 +4360,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
 
   function applyLayout() {
     if (!currentModules) return;
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
     if (sanitizeHorizontalGroups()) saveHorizontalGroups(horizontalGroups);
     tabPointerDrag?.cleanup?.();
     if (tabDrag) tabDrag = null;
@@ -4318,11 +4403,13 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     applyModuleHeights();
     if (!body.isConnected) {
       scheduleMasonry();
+      restoreWindowScroll(scrollX, scrollY);
       return;
     }
     if (adaptiveLayout) applyMasonry();
     else applyStandardLayout();
     syncAllModuleOverflow();
+    restoreWindowScroll(scrollX, scrollY);
   }
 
   resetLayoutButton.addEventListener('click', () => {
@@ -4331,7 +4418,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     widthOverrides = {};
     heightOverrides = {};
     adaptiveLayout = true;
-    groups = [];
+    groups = defaultTabGroups();
     horizontalGroups = [];
     hiddenModules.clear();
     completedModules = {};
