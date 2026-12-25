@@ -10,6 +10,8 @@
   "colors.title": "Custom theme colors",
   "colors.description": "Choose interface colors. Changes preview immediately and are saved in this browser.",
   "colors.advanced": "Advanced functional colors",
+  "colors.autoAdvanced": "Auto-generate",
+  "colors.autoAdvancedHint": "Generate the advanced colors from the core colors with Material 3-like tones. Turn this off to edit each advanced color.",
   "colors.close": "Close color settings",
   "colors.done": "Done",
   "colors.restore": "Restore default colors",

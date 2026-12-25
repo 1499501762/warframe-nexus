@@ -20,12 +20,19 @@ import { loadVersionedJson } from './versioned-data.js';
 import {
   applyCustomColorOverrides,
   contrastWarnings,
+  CUSTOM_COLOR_ADVANCED_VARIABLES,
+  CUSTOM_COLOR_AUTO_STORAGE_KEY,
+  CUSTOM_COLOR_CORE_VARIABLES,
+  CUSTOM_COLOR_GENERATED_STORAGE_KEY,
   CUSTOM_COLOR_GROUPS,
   CUSTOM_COLOR_LABELS,
   CUSTOM_COLOR_STORAGE_KEY,
   CUSTOM_COLOR_VARIABLES,
+  customColorsFor,
+  generateAdvancedColors,
   MIN_CONTRAST_RATIO,
   normalizeHexColor,
+  parseCustomColorAuto,
   parseCustomColors,
 } from './custom-colors.js';
 
@@ -62,6 +69,8 @@ const state = {
   refreshFailures: 0,
   expiryRefreshAfter: 0,
   customColors: {},
+  autoAdvanced: true,
+  generatedColors: {},
 };
 
 const main = document.getElementById('main');
@@ -93,6 +102,19 @@ function readCustomColors() {
   return parseCustomColors(readStorage(COLOR_KEY));
 }
 
+function readCustomColorAuto() {
+  return parseCustomColorAuto(readStorage(CUSTOM_COLOR_AUTO_STORAGE_KEY));
+}
+
+function readEffectiveCoreColors() {
+  const styles = getComputedStyle(document.documentElement);
+  const colors = {};
+  for (const variable of CUSTOM_COLOR_CORE_VARIABLES) {
+    colors[variable] = normalizeHexColor(styles.getPropertyValue(variable));
+  }
+  return colors;
+}
+
 function syncCustomColorButton() {
   if (!colorCustomizeButton) return;
   colorCustomizeButton.classList.toggle(
@@ -103,7 +125,25 @@ function syncCustomColorButton() {
 
 function applyCustomColorState(colors = readCustomColors()) {
   state.customColors = parseCustomColors(colors);
-  applyCustomColorOverrides(document.documentElement, state.customColors);
+  state.autoAdvanced = readCustomColorAuto();
+  const manualCore = customColorsFor(state.customColors, CUSTOM_COLOR_CORE_VARIABLES);
+  if (state.autoAdvanced) {
+    if (Object.keys(state.customColors).length > 0) {
+      applyCustomColorOverrides(document.documentElement, manualCore);
+      const generated = generateAdvancedColors(readEffectiveCoreColors());
+      state.generatedColors = generated;
+      writeStorage(CUSTOM_COLOR_GENERATED_STORAGE_KEY, JSON.stringify(generated));
+      applyCustomColorOverrides(document.documentElement, { ...manualCore, ...generated });
+    } else {
+      state.generatedColors = {};
+      writeStorage(CUSTOM_COLOR_GENERATED_STORAGE_KEY, null);
+      applyCustomColorOverrides(document.documentElement, {});
+    }
+  } else {
+    state.generatedColors = {};
+    writeStorage(CUSTOM_COLOR_GENERATED_STORAGE_KEY, null);
+    applyCustomColorOverrides(document.documentElement, state.customColors);
+  }
   syncCustomColorButton();
 }
 
@@ -113,8 +153,29 @@ function persistCustomColorState(colors) {
     COLOR_KEY,
     Object.keys(state.customColors).length ? JSON.stringify(state.customColors) : null,
   );
-  applyCustomColorOverrides(document.documentElement, state.customColors);
-  syncCustomColorButton();
+  applyCustomColorState(state.customColors);
+}
+
+function setCustomColorAuto(autoAdvanced) {
+  if (autoAdvanced) {
+    writeStorage(CUSTOM_COLOR_AUTO_STORAGE_KEY, 'on');
+    applyCustomColorState();
+    return;
+  }
+  const effective = readEffectiveColors();
+  const next = { ...state.customColors };
+  if (Object.keys(state.generatedColors || {}).length > 0) {
+    for (const variable of CUSTOM_COLOR_ADVANCED_VARIABLES) {
+      if (!next[variable] && effective[variable]) next[variable] = effective[variable];
+    }
+  }
+  state.customColors = parseCustomColors(next);
+  writeStorage(
+    COLOR_KEY,
+    Object.keys(state.customColors).length ? JSON.stringify(state.customColors) : null,
+  );
+  writeStorage(CUSTOM_COLOR_AUTO_STORAGE_KEY, 'off');
+  applyCustomColorState();
 }
 
 function currentTheme() {
@@ -132,6 +193,8 @@ function applyTheme(theme) {
   syncThemeSwitch(normalized);
   if (normalized === 'auto') writeStorage(THEME_KEY, null);
   else writeStorage(THEME_KEY, normalized);
+  applyCustomColorState();
+  if (colorDialog?.open) renderColorDialog();
 }
 
 function applyStaticTranslations() {
@@ -1025,11 +1088,6 @@ function colorDialogId(variable, suffix) {
 function renderColorDialog() {
   if (!colorDialog || !state.i18n) return;
   const i18n = state.i18n;
-  const previousAdvanced = colorDialog.querySelector('details.color-advanced');
-  const advancedHasOverride = CUSTOM_COLOR_GROUPS.slice(1).some((group) => (
-    group.variables.some((variable) => Boolean(state.customColors[variable]))
-  ));
-  const advancedOpen = previousAdvanced ? previousAdvanced.open : advancedHasOverride;
   const effective = readEffectiveColors();
   const contrastHost = el('div', { class: 'color-contrast', attrs: { role: 'status' } });
   let contrastSignature = null;
@@ -1165,13 +1223,50 @@ function renderColorDialog() {
   }, icon('close', 'icon'));
   closeButton.addEventListener('click', () => colorDialog.close());
 
-  const advanced = el('details', { class: 'color-advanced' },
-    el('summary', { class: 'color-advanced__summary', text: i18n.t('colors.advanced') }),
-    el('div', { class: 'color-advanced__content' },
-      ...CUSTOM_COLOR_GROUPS.slice(1).map((group) => renderColorGroup(group, 'h4')),
-    ),
+  const autoInput = el('input', {
+    type: 'checkbox',
+    id: 'color-auto-advanced',
+    class: 'color-auto__input',
+    checked: state.autoAdvanced,
+    attrs: {
+      role: 'switch',
+      'aria-describedby': 'color-auto-hint',
+    },
+  });
+  autoInput.addEventListener('change', () => {
+    setCustomColorAuto(autoInput.checked);
+    renderColorDialog();
+    colorDialog.querySelector('#color-auto-advanced')?.focus({ preventScroll: true });
+  });
+  const autoControl = el('label', {
+    class: 'color-auto__control',
+    attrs: { for: 'color-auto-advanced' },
+  },
+    autoInput,
+    el('span', { class: 'color-auto__switch', attrs: { 'aria-hidden': 'true' } }),
+    el('span', { class: 'color-auto__label', text: i18n.t('colors.autoAdvanced') }),
   );
-  advanced.open = advancedOpen;
+  const advanced = el('section', { class: 'color-advanced' },
+    el('div', { class: 'color-auto' },
+      el('div', { class: 'color-auto__copy' },
+        el('h3', {
+          class: 'color-dialog__group-title',
+          text: i18n.t('colors.advanced'),
+        }),
+        el('p', {
+          class: 'color-auto__hint',
+          id: 'color-auto-hint',
+          text: i18n.t('colors.autoAdvancedHint'),
+        }),
+      ),
+      autoControl,
+    ),
+    state.autoAdvanced
+      ? null
+      : el('div', { class: 'color-advanced__content' },
+          ...CUSTOM_COLOR_GROUPS.slice(1).map((group) => renderColorGroup(group, 'h4')),
+        ),
+  );
 
   const restoreButton = el('button', {
     type: 'button',
@@ -1249,6 +1344,11 @@ function setupColorControls() {
     colorDialog.showModal();
     colorCustomizeButton.setAttribute('aria-expanded', 'true');
     colorDialog.querySelector('input[type="color"]')?.focus({ preventScroll: true });
+  });
+  window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change', () => {
+    if (currentTheme() !== 'auto') return;
+    applyCustomColorState();
+    if (colorDialog?.open) renderColorDialog();
   });
   syncCustomColorButton();
 }
@@ -1464,6 +1564,10 @@ function setupStorageSync() {
       applyTheme(event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : 'auto');
     }
     if (event.key === COLOR_KEY) {
+      applyCustomColorState();
+      if (colorDialog?.open) renderColorDialog();
+    }
+    if (event.key === CUSTOM_COLOR_AUTO_STORAGE_KEY) {
       applyCustomColorState();
       if (colorDialog?.open) renderColorDialog();
     }
