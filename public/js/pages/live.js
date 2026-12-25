@@ -10,7 +10,6 @@ import { factionMark } from '../factions.js';
 import { icon } from '../icons.js';
 import { hasCjk } from '../localize.js';
 import { findRivenWeapon } from '../riven-weapons.js';
-import { darvoFallbackToken, sortieFallbackToken } from '../time.js';
 import { resolveSteelPathIncursions } from '../steel-path-incursions.js';
 import {
   WEAPON_ELEMENT_ICONS,
@@ -34,12 +33,18 @@ import {
   TAU_FORNAX_MANIFESTS,
   TAU_FORNAX_NODES,
 } from '../fornax-bounty-data.js';
+import {
+  WORLDSTATE_COMPLETED_KEY,
+  clearTodoTasksForModules,
+  markTodoTasksForModule,
+  worldstateCompletionToken as completionToken,
+} from '../completion-sync.js';
 
 const LAYOUT_KEY = 'wf-nexus-worldstate-layout';
 const WIDTH_KEY = 'wf-nexus-worldstate-widths';
 const ADAPTIVE_KEY = 'wf-nexus-worldstate-adaptive';
 const HIDDEN_KEY = 'wf-nexus-worldstate-hidden';
-const COMPLETED_KEY = 'wf-nexus-worldstate-completed';
+const COMPLETED_KEY = WORLDSTATE_COMPLETED_KEY;
 const LAYOUT_VERSION_KEY = 'wf-nexus-worldstate-layout-version';
 const LAYOUT_VERSION = '13';
 
@@ -383,52 +388,6 @@ function saveCompletedModules(completed) {
 }
 
 
-
-function dailyCompletionToken(date = new Date()) {
-  return date.toISOString().slice(0, 10);
-}
-
-function weeklyCompletionToken(date = new Date()) {
-  const start = new Date(Date.UTC(
-    date.getUTCFullYear(),
-    date.getUTCMonth(),
-    date.getUTCDate(),
-  ));
-  start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
-  return start.toISOString().slice(0, 10);
-}
-
-function completionToken(key, model) {
-  if (!model) return null;
-  if (key === 'arbitration') {
-    return `arbitration:${Math.floor(Date.now() / 3_600_000)}`;
-  }
-  if (key === 'sortie') {
-    return `sortie:${model.sortie?.end || sortieFallbackToken()}`;
-  }
-  if (key === 'steelPathShop') {
-    return `steelPathShop:${model.steelPath?.activation || weeklyCompletionToken()}`;
-  }
-  if (key === 'steelPathIncursions') {
-    return `steelPathIncursions:${model.steelPath?.incursions?.expiry || dailyCompletionToken()}`;
-  }
-  if (key === 'darvo') {
-    return `darvo:${model.darvo?.activation || model.darvo?.end || darvoFallbackToken()}`;
-  }
-  if (key === 'nightwave') {
-    return `nightwave:${model.nightwave?.season || ''}:${weeklyCompletionToken()}`;
-  }
-  if (key === 'archon') {
-    return `archon:${model.archon?.activation || weeklyCompletionToken()}`;
-  }
-  if (key === 'circuit') return `circuit:${weeklyCompletionToken()}`;
-  if (key === 'archimedeaDeep' || key === 'archimedeaTemporal') {
-    const kind = key === 'archimedeaDeep' ? 'deep' : 'temporal';
-    const entry = model.archimedeas?.find((item) => item.kind === kind);
-    return `${key}:${entry?.end || weeklyCompletionToken()}`;
-  }
-  return null;
-}
 
 function marked(tag, text, loc, className = '') {
   const node = el(tag, { class: className, text });
@@ -1857,15 +1816,18 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   function restoreCompletedModules() {
     if (!currentModel) return false;
     let changed = false;
+    const expiredModules = [];
     for (const key of Object.keys(completedModules)) {
       const token = completionToken(key, currentModel);
       if (!token || completedModules[key] !== token) {
         delete completedModules[key];
+        expiredModules.push(key);
         changed = true;
       }
     }
     if (changed) {
       saveCompletedModules(completedModules);
+      clearTodoTasksForModules(expiredModules);
       if (currentModules) applyLayout();
       renderLayoutEditor();
     }
@@ -1884,24 +1846,29 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     const token = completionToken(key, currentModel) || 'pending';
     completedModules[key] = token;
     saveCompletedModules(completedModules);
+    markTodoTasksForModule(key, currentModel);
     transitionLayout(() => applyLayout(), key);
     renderLayoutEditor();
     announceSaved();
   }
 
   function showCompletedModules() {
+    const restored = Object.keys(completedModules);
     completedModules = {};
     saveCompletedModules(completedModules);
+    clearTodoTasksForModules(restored);
     transitionLayout(() => applyLayout());
     renderLayoutEditor();
     announceSaved();
   }
 
   function showAllModules() {
+    const restored = Object.keys(completedModules);
     hiddenModules.clear();
     completedModules = {};
     saveHiddenModules(hiddenModules);
     saveCompletedModules(completedModules);
+    clearTodoTasksForModules(restored);
     transitionLayout(() => applyLayout());
     renderLayoutEditor();
     announceSaved();
@@ -1909,6 +1876,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
 
   function toggleModuleVisibility(key) {
     const wasHidden = isModuleHidden(key);
+    const wasCompleted = Boolean(completedModules[key]);
     if (wasHidden) {
       hiddenModules.delete(key);
       delete completedModules[key];
@@ -1918,6 +1886,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
     saveHiddenModules(hiddenModules);
     saveCompletedModules(completedModules);
+    if (wasCompleted) clearTodoTasksForModules([key]);
     transitionLayout(() => applyLayout(), wasHidden ? null : key);
     renderLayoutEditor();
     announceSaved();
@@ -2579,6 +2548,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   resetLayoutButton.addEventListener('click', () => {
+    const restored = Object.keys(completedModules);
     layoutOrder = [...DEFAULT_LAYOUT];
     widthOverrides = {};
     adaptiveLayout = true;
@@ -2589,6 +2559,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     saveAdaptiveLayout(adaptiveLayout);
     saveHiddenModules(hiddenModules);
     saveCompletedModules(completedModules);
+    clearTodoTasksForModules(restored);
     syncAdaptiveButton();
     transitionLayout(() => applyLayout());
     renderLayoutEditor();
@@ -2757,7 +2728,16 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     masonryWidth = window.innerWidth;
     scheduleMasonry();
   };
+  const onCompletionStorageChange = (event) => {
+    if (event.key !== null && event.key !== COMPLETED_KEY) return;
+    completedModules = loadCompletedModules();
+    if (!currentModel) return;
+    restoreCompletedModules();
+    if (currentModules) applyLayout();
+    renderLayoutEditor();
+  };
   window.addEventListener('resize', onResize, { passive: true });
+  window.addEventListener('storage', onCompletionStorageChange);
   if (document.fonts?.ready) {
     document.fonts.ready.then(scheduleMasonry).catch(() => {});
   }
@@ -2777,6 +2757,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       endDrag(false);
       document.removeEventListener('dragover', onDocumentDragOver);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('storage', onCompletionStorageChange);
       if (masonryFrame) cancelAnimationFrame(masonryFrame);
       masonryFrame = 0;
       if (completedTimer) window.clearInterval(completedTimer);

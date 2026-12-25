@@ -27,7 +27,7 @@ English | [中文](README.zh.md)
 ## Features
 
 - **Minimal home page**: centered title, social links, and square tool cards linking to every available page.
-- **To-do list**: daily, weekly, and limited tasks with reset countdowns, including Catulast's weekly shop and other limited vendors; completed and hidden items persist locally, new task cycles restore automatically, and hidden items can be reviewed and restored.
+- **To-do list**: daily, weekly, and limited tasks with reset countdowns, including Catulast's weekly shop and other limited vendors; completed and hidden items persist locally, new task cycles restore automatically, and hidden items can be reviewed and restored. Completing a task also temporarily completes its matching Worldstate module, and completing a module marks its matching tasks done; modules mapped to multiple tasks are hidden only once all of them are complete.
 - **Worldstate**: world cycle timers, daily and weekly reset countdowns, Darvo's Deal, Void Trader, Nightwave, arbitration, alerts, invasions, current events, Sortie, Archon Hunt, The Circuit (normal Warframes and Steel Path Incarnon weapons), the Steel Path weekly shop and daily incursions, Deep and Temporal Archimedea, Sentient Anomalies, and three fissure modules. Seven bounty modules cover Cetus, Fortuna, the Necralisk, Zariman, Sanctum Anatomica, Höllvania, and Fornax with localized objectives, enemy factions, mission types, allies, and refresh countdowns. Event cards show the event name, remaining time, and progress bar. Tenet Weapons and Coda Weapons modules show the current Ergo Glast and Eleanor offers with colored element icons, localized weapon and element names, valence percentages, and locally calculated four-day refresh countdowns. When the Render service is reachable, those offers refresh through `/api/weapon-stores`; the bundled snapshot remains the fallback.
 - **Global and China servers**: a capsule switch beside the Worldstate title loads the international feed or the China Tencent feed; the choice is saved locally.
 - **Arbitration schedule**: current and next arbitration, a local-time grouped schedule, 1/3/7/30/90-day views, mission-type and enemy-faction filters, and inline type/faction badges.
@@ -278,7 +278,7 @@ Then serve `docs/` through a static server and verify the main routes.
 
 ## Release
 
-The current release is **v1.3.0**.
+The current release is **v1.3.1**.
 
 1. Run `npm test`.
 2. Run `npm run build:pages` (refresh static data with `npm run build:data` or the relevant build script when data changed).

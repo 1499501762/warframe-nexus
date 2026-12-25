@@ -9,10 +9,24 @@ directories:
 files:
   - electron/**
   - src/official.mjs
-  - docs/**
   - package.json
+  - docs/index.html
+  - docs/sw.js
+  - docs/manifest.json
+  - docs/assets/**
+  - docs/data/**
+  - docs/js/app.js
+  - docs/locales/**
+  - "!docs/data/arbitration-schedule.csv"
+  - "!docs/data/arbitration-node-meta.json"
+  - "!docs/data/arbitration-nodes.json"
+  - "!docs/data/build.json"
 
 asar: true
+electronLanguages:
+  - en-US
+  - zh-CN
+compression: maximum
 
 publish:
   - provider: github

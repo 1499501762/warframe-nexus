@@ -1,8 +1,14 @@
 import { badge, el, sectionHeader, timeElement } from '../dom.js';
 import { resolveSteelPathIncursions } from '../steel-path-incursions.js';
+import {
+  TODO_COMPLETED_TASKS_KEY as COMPLETED_TASKS_KEY,
+  markWorldstateForTodoTask,
+  readTodoCompletedTasks as readCompletedTasks,
+  saveTodoCompletedTasks as saveCompletedTasks,
+  unmarkWorldstateForTodoUndo,
+} from '../completion-sync.js';
 
 const HIDDEN_TASKS_KEY = 'wf-nexus-todo-hidden';
-const COMPLETED_TASKS_KEY = 'wf-nexus-todo-completed';
 const COMPLETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 function readHiddenTasks() {
@@ -19,30 +25,6 @@ function saveHiddenTasks(ids) {
     localStorage.setItem(HIDDEN_TASKS_KEY, JSON.stringify([...ids]));
   } catch {
     // Storage can be unavailable; hiding still works for this session.
-  }
-}
-
-function readCompletedTasks() {
-  const completed = new Map();
-  try {
-    const value = JSON.parse(localStorage.getItem(COMPLETED_TASKS_KEY) || '[]');
-    if (!Array.isArray(value)) return completed;
-    for (const entry of value) {
-      if (Array.isArray(entry) && typeof entry[0] === 'string') {
-        completed.set(entry[0], typeof entry[1] === 'string' ? entry[1] : null);
-      }
-    }
-  } catch {
-    return new Map();
-  }
-  return completed;
-}
-
-function saveCompletedTasks(completed) {
-  try {
-    localStorage.setItem(COMPLETED_TASKS_KEY, JSON.stringify([...completed]));
-  } catch {
-    // Storage can be unavailable; completions still work for this session.
   }
 }
 
@@ -539,6 +521,10 @@ export function createTodoPage({
     for (const [key, end] of completedTasks) {
       if (end && Date.parse(end) <= now) {
         completedTasks.delete(key);
+        if (currentModel) {
+          const separator = key.indexOf('@');
+          if (separator > 0) unmarkWorldstateForTodoUndo(key.slice(0, separator), currentModel, completedTasks, now);
+        }
         changed = true;
       }
     }
@@ -691,6 +677,7 @@ export function createTodoPage({
         onDone: (task) => {
           completedTasks.set(taskOccurrenceKey(task), task.end);
           saveCompletedTasks(completedTasks);
+          markWorldstateForTodoTask(task.id, currentModel);
           render();
         },
         onHide: (id) => {
@@ -714,6 +701,7 @@ export function createTodoPage({
         onUndo: (task) => {
           completedTasks.delete(taskOccurrenceKey(task));
           saveCompletedTasks(completedTasks);
+          unmarkWorldstateForTodoUndo(task.id, currentModel, completedTasks);
           render();
         },
       }),

@@ -107,6 +107,15 @@ test('Aztecross uses the free promo code', () => {
   assert.deepEqual(glyph.ways, [{ tier: 'free', channel: 'code', code: 'AZTECROSS' }]);
 });
 
+test('Hench & Scrap has unknown price and source', () => {
+  const glyph = data.glyphs.find((item) => item.en === 'Hench & Scrap Glyph');
+  assert.ok(glyph);
+  assert.equal(glyph.name, 'Hench & Scrap 浮印');
+  assert.equal(glyph.id, 'g-148ba76656cc');
+  assert.equal(glyph.uniqueName, '/Lotus/Types/StoreItems/AvatarImages/FanChannel/AvatarImageHenchAndScrapGlyph');
+  assert.deepEqual(glyph.ways, [{ tier: 'unknown', channel: 'other' }]);
+});
+
 test('Legendary Elof Glyph II uses the official localized name and promo code', () => {
   const glyph = data.glyphs.find((item) => item.en === 'Legendary Elof Glyph II');
   assert.ok(glyph);
