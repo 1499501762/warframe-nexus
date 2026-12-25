@@ -15,23 +15,30 @@
         var scheme = document.querySelector('meta[name="color-scheme"]');
         if (scheme) scheme.setAttribute('content', savedTheme);
       }
-      var storedColors = JSON.parse(localStorage.getItem('wf-nexus-custom-colors') || '{}');
-      if (storedColors && typeof storedColors === 'object' && !Array.isArray(storedColors)) {
-        var colorVariables = [
-          '--bg', '--surface', '--text', '--accent',
-          '--bg-elevated', '--surface-2', '--surface-3', '--border', '--border-strong',
-          '--text-muted', '--text-faint',
-          '--accent-strong', '--accent-soft', '--accent-contrast',
-          '--gold', '--gold-soft', '--danger', '--danger-soft',
-          '--ok', '--ok-soft', '--blue', '--blue-soft'
-        ];
-        for (var colorIndex = 0; colorIndex < colorVariables.length; colorIndex += 1) {
-          var colorValue = storedColors[colorVariables[colorIndex]];
-          if (typeof colorValue === 'string' && /^#[0-9a-fA-F]{6}$/.test(colorValue)) {
-            document.documentElement.style.setProperty(
-              colorVariables[colorIndex],
-              colorValue.toLowerCase()
-            );
+      var greenScreenRequested = false;
+      try {
+        greenScreenRequested = (new URLSearchParams(window.location.search).get('bg') || '').toLowerCase() === 'green';
+      } catch (error) {}
+      if (greenScreenRequested) document.documentElement.classList.add('green-screen');
+      if (!greenScreenRequested) {
+        var storedColors = JSON.parse(localStorage.getItem('wf-nexus-custom-colors') || '{}');
+        if (storedColors && typeof storedColors === 'object' && !Array.isArray(storedColors)) {
+          var colorVariables = [
+            '--bg', '--surface', '--text', '--accent',
+            '--bg-elevated', '--surface-2', '--surface-3', '--border', '--border-strong',
+            '--text-muted', '--text-faint',
+            '--accent-strong', '--accent-soft', '--accent-contrast',
+            '--gold', '--gold-soft', '--danger', '--danger-soft',
+            '--ok', '--ok-soft', '--blue', '--blue-soft'
+          ];
+          for (var colorIndex = 0; colorIndex < colorVariables.length; colorIndex += 1) {
+            var colorValue = storedColors[colorVariables[colorIndex]];
+            if (typeof colorValue === 'string' && /^#[0-9a-fA-F]{6}$/.test(colorValue)) {
+              document.documentElement.style.setProperty(
+                colorVariables[colorIndex],
+                colorValue.toLowerCase()
+              );
+            }
           }
         }
       }
