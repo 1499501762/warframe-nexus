@@ -1,11 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  createTradeSortComparators,
   DEFAULT_TRADE_SORT,
+  DEFAULT_TRADE_SORT_PRESET_ID,
   nextTradeSortValue,
   sortTradeRows,
   TRADE_SORT_OPTIONS,
+  tradePresetIdForSort,
+  tradeSortOptionByPresetId,
   tradeSortOption,
+  tradeTypeSortLabel,
+  tradeWeaponSortName,
 } from '../public/js/riven-trade-sort.js';
 
 const rows = [
@@ -53,6 +59,18 @@ test('trade sort options cover every table column in both directions', () => {
   }
 });
 
+test('trade sort presets have stable ids shared with the server API', () => {
+  assert.equal(DEFAULT_TRADE_SORT_PRESET_ID, 1);
+  assert.equal(tradePresetIdForSort('average'), 9);
+  assert.equal(tradePresetIdForSort('averageAsc'), 10);
+  assert.equal(tradeSortOptionByPresetId(9).value, 'average');
+  assert.equal(tradeSortOptionByPresetId(0), null);
+  assert.deepEqual(
+    TRADE_SORT_OPTIONS.map((option) => option.presetId),
+    Array.from({ length: 16 }, (_, index) => index + 1),
+  );
+});
+
 test('header sort chains toggle direction and start numeric columns highest-first', () => {
   assert.equal(nextTradeSortValue('name', 'name'), 'nameDesc');
   assert.equal(nextTradeSortValue('nameDesc', 'name'), 'name');
@@ -85,4 +103,37 @@ test('numeric sorts use the displayed field and the same tie-break direction', (
   assert.deepEqual(order('minAsc'), ['Hek', 'Boltor', 'Soma', 'Orthos']);
   assert.deepEqual(order('max'), ['Orthos', 'Soma', 'Boltor', 'Hek']);
   assert.deepEqual(order('maxAsc'), ['Hek', 'Boltor', 'Soma', 'Orthos']);
+});
+
+test('shared sort comparators use localized type names and canonical weapon names', () => {
+  const typedRows = rows.map((row) => ({
+    ...row,
+    itemType: `${row.itemType} Riven Mod`,
+  }));
+  const messages = {
+    en: {
+      'riven.type.rifle': 'Rifle',
+      'riven.type.shotgun': 'Shotgun',
+      'riven.type.melee': 'Melee',
+    },
+    zh: {
+      'riven.type.rifle': '步枪',
+      'riven.type.shotgun': '霰弹枪',
+      'riven.type.melee': '近战',
+    },
+  };
+  const localOrder = (lang, locale, sortValue) => sortTradeRows(
+    typedRows,
+    sortValue,
+    createTradeSortComparators({ locale, messages: messages[lang] }),
+  ).map((row) => row.compatibility);
+
+  assert.deepEqual(localOrder('en', 'en-US', 'type'), ['Orthos', 'Boltor', 'Soma', 'Hek']);
+  assert.deepEqual(localOrder('en', 'en-US', 'typeDesc'), ['Hek', 'Boltor', 'Soma', 'Orthos']);
+  assert.deepEqual(localOrder('zh', 'zh-CN', 'type'), ['Boltor', 'Soma', 'Orthos', 'Hek']);
+  assert.equal(tradeWeaponSortName(rows[0]), 'Soma');
+  assert.equal(tradeWeaponSortName({ itemType: 'Rifle Riven Mod', compatibility: null }), '\uFFFFRifle Riven Mod');
+  assert.equal(tradeTypeSortLabel('Rifle Riven Mod', messages.en), 'Rifle');
+  assert.equal(tradeTypeSortLabel('Rifle Riven Mod', messages.zh), '步枪');
+  assert.equal(tradeTypeSortLabel('Unknown Riven Mod', {}), 'Unknown');
 });
