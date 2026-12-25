@@ -623,6 +623,14 @@ function main() {
     const hit = all.get(normalize(type));
     if (hit) bountyTypes[normalize(type)] = hit.zh;
   }
+  const bountyTypeAliases = new Map([
+    ['Sabotage the Enemy Supply Lines', '/Lotus/Language/OstronJobs/AttritionBountySabTitle'],
+    ['Plague Star', '/Lotus/Language/InfestedPlainsEvent/InfestedPlainsBountyName'],
+  ]);
+  for (const [alias, key] of bountyTypeAliases) {
+    const hit = rows.find((row) => row.key === key);
+    if (hit && isUsable(hit.en, hit.zh)) bountyTypes[normalize(alias)] = hit.zh;
+  }
 
   const NODE_OVERRIDES = {
     ooid: '卵石',

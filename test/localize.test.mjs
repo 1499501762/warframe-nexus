@@ -168,6 +168,27 @@ test('endless anomaly bounty uses the official Chinese title', () => {
   assert.equal(loc.bountyType('Anomaly Retrieval (Endless)'), '古物猎人（无尽）');
 });
 
+test('Cetus API bounty labels use the official Chinese titles', () => {
+  assert.equal(loc.bountyType('Sabotage the Enemy Supply Lines'), '破坏 Grineer 的补给线');
+  assert.equal(loc.bountyType('Plague Star'), '瘟疫之星');
+});
+
+test('every worldstate job label resolves without falling back to English', () => {
+  const languages = JSON.parse(fs.readFileSync(
+    path.join(ROOT, 'node_modules/warframe-worldstate-data/dist/data/languages.json'),
+    'utf8',
+  ));
+  const labels = new Set(
+    Object.entries(languages)
+      .filter(([key, value]) => /^\/lotus\/types\/gameplay\/.+\/jobs\//i.test(key) && value?.value)
+      .map(([, value]) => value.value),
+  );
+  assert.ok(labels.size >= 56, `expected at least 56 job labels, got ${labels.size}`);
+  for (const label of labels) {
+    assert.notEqual(loc.bountyType(label), label, label);
+  }
+});
+
 test('Nightwave Steel Path challenge uses the official Chinese template', () => {
   assert.equal(
     loc.sentence('Complete 5 Steel Path Missions.'),

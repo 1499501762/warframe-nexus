@@ -41,8 +41,9 @@ bundled graph.
 The palette dataset is built from browse.wf's public `ExportFlavour.json`
 export; palette names and descriptions come from Warframe's official
 localization TSV. The page's RED-weighted RGB similarity formula follows the
-browse.wf color picker implementation. Palette icons are read-only extracts
-from the local Warframe game cache made with ee-assets-export.
+browse.wf color picker implementation. Palette icons and damage-element icons
+are read-only extracts from the local Warframe game cache made with
+ee-assets-export.
 
 Copyright (c) 2025 Calamity, Inc.
 

@@ -12,6 +12,7 @@ import { hasCjk } from '../localize.js';
 import { findRivenWeapon } from '../riven-weapons.js';
 import { darvoFallbackToken, sortieFallbackToken } from '../time.js';
 import { resolveSteelPathIncursions } from '../steel-path-incursions.js';
+import { WEAPON_ELEMENT_ICONS, WEAPON_STORES, nextWeaponStoreReset } from '../weapon-stores.js';
 import { computeBountyJobs, HEX_ALLY_AGENTS } from '../bounty-seed.js';
 import {
   BOUNTY_ALLY_NAMES,
@@ -33,7 +34,7 @@ const ADAPTIVE_KEY = 'wf-nexus-worldstate-adaptive';
 const HIDDEN_KEY = 'wf-nexus-worldstate-hidden';
 const COMPLETED_KEY = 'wf-nexus-worldstate-completed';
 const LAYOUT_VERSION_KEY = 'wf-nexus-worldstate-layout-version';
-const LAYOUT_VERSION = '12';
+const LAYOUT_VERSION = '13';
 
 const COMPLETABLE_MODULES = new Set([
   'arbitration', 'sortie', 'archon', 'nightwave', 'circuit',
@@ -60,6 +61,8 @@ const MODULE_DEFS = [
   { key: 'circuit', labelKey: 'section.circuit', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'steelPathIncursions', labelKey: 'section.steelPathIncursions', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'steelPathShop', labelKey: 'section.steelPathShop', span: 'flex', preferred: 4, min: 4, max: 8 },
+  { key: 'tenetWeapons', labelKey: 'section.tenetWeapons', span: 'flex', preferred: 4, min: 4, max: 8 },
+  { key: 'codaWeapons', labelKey: 'section.codaWeapons', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'archimedeaDeep', labelKey: 'section.archimedeaDeep', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'archimedeaTemporal', labelKey: 'section.archimedeaTemporal', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'darvo', labelKey: 'section.darvo', span: 'flex', preferred: 4, min: 4, max: 8 },
@@ -103,6 +106,18 @@ const PREVIOUS_DEFAULT_LAYOUT_V11 = [
   'alerts', 'invasions', 'voidTrader', 'arbitration',
   'bountyCetus', 'bountySolaris', 'bountyEntrati',
   'bountyZariman', 'bountyCavia', 'bountyHex',
+  'fissuresNormal', 'fissuresSteel', 'fissuresStorm',
+  'sortie', 'archon', 'nightwave', 'circuit',
+  'steelPathIncursions', 'archimedeaDeep', 'archimedeaTemporal',
+  'steelPathShop', 'darvo', 'sentientAnomaly',
+];
+
+const PREVIOUS_DEFAULT_LAYOUT_V12 = [
+  'cycles', 'events',
+  'alerts', 'invasions', 'voidTrader', 'arbitration',
+  'bountyCetus', 'bountySolaris', 'bountyEntrati',
+  'bountyZariman', 'bountyCavia', 'bountyHex',
+  'bountyFornax',
   'fissuresNormal', 'fissuresSteel', 'fissuresStorm',
   'sortie', 'archon', 'nightwave', 'circuit',
   'steelPathIncursions', 'archimedeaDeep', 'archimedeaTemporal',
@@ -183,7 +198,7 @@ const DEFAULT_LAYOUT = [
   'fissuresNormal', 'fissuresSteel', 'fissuresStorm',
   'sortie', 'archon', 'nightwave', 'circuit',
   'steelPathIncursions', 'archimedeaDeep', 'archimedeaTemporal',
-  'steelPathShop', 'darvo', 'sentientAnomaly',
+  'steelPathShop', 'tenetWeapons', 'codaWeapons', 'darvo', 'sentientAnomaly',
 ];
 const MODULE_BY_KEY = new Map(MODULE_DEFS.map((module) => [module.key, module]));
 const MASONRY_ROW_HEIGHT = 1;
@@ -210,9 +225,6 @@ function loadLayoutOrder() {
       else expanded.push(key);
     }
     const valid = filterKnownModuleKeys(expanded);
-    for (const key of DEFAULT_LAYOUT) {
-      if (!valid.includes(key)) valid.push(key);
-    }
     const expandDefault = (keys) => keys.flatMap((key) => {
       if (key === 'archimedea') return ['archimedeaDeep', 'archimedeaTemporal'];
       if (key === 'fissures') return ['fissuresNormal', 'fissuresSteel', 'fissuresStorm'];
@@ -221,6 +233,7 @@ function loadLayoutOrder() {
     });
     const version = localStorage.getItem(LAYOUT_VERSION_KEY);
     const knownDefaults = [
+      PREVIOUS_DEFAULT_LAYOUT_V12,
       PREVIOUS_DEFAULT_LAYOUT_V11,
       PREVIOUS_DEFAULT_LAYOUT_V10,
       PREVIOUS_DEFAULT_LAYOUT_V9,
@@ -239,6 +252,9 @@ function loadLayoutOrder() {
       const next = [...DEFAULT_LAYOUT];
       saveLayoutOrder(next);
       return next;
+    }
+    for (const key of DEFAULT_LAYOUT) {
+      if (!valid.includes(key)) valid.push(key);
     }
     saveLayoutOrder(valid);
     return valid;
@@ -774,6 +790,42 @@ function renderDarvo(model, i18n, loc) {
       ),
     );
   }
+  return sectionNode;
+}
+
+function renderWeaponStore(storeKey, i18n, loc) {
+  const store = WEAPON_STORES[storeKey];
+  const iconBase = globalThis.__WF_NEXUS_EMBEDDED__?.elementIconBase
+    || './assets/icons/elements/';
+  const rows = store.offers.map((offer) => {
+    const element = loc.element(offer.element);
+    const icon = new URL(`${iconBase}${WEAPON_ELEMENT_ICONS[offer.element]}`, document.baseURI).href;
+    return el('li', { class: 'weapon-store-item' },
+      el('span', { class: 'weapon-store-item__name', text: loc.isZh ? offer.zh : offer.en }),
+      el('span', { class: 'weapon-store-item__bonus' },
+        el('span', { class: 'weapon-store-item__element' },
+          el('img', {
+            class: 'weapon-store-item__element-icon',
+            src: icon,
+            alt: '',
+            width: '18',
+            height: '18',
+            decoding: 'async',
+          }),
+          el('span', { class: 'weapon-store-item__element-text', text: element }),
+        ),
+        el('span', { class: 'weapon-store-item__percent', text: `${offer.bonus}%` }),
+      ),
+    );
+  });
+  const sectionNode = section(store.key, i18n, `section.${store.key}`, el('ul', {
+    class: 'weapon-store-list',
+  }, ...rows));
+  sectionNode.querySelector('.section-heading')?.append(
+    el('span', { class: 'module-countdown' },
+      timeElement(i18n, nextWeaponStoreReset(storeKey).toISOString()),
+    ),
+  );
   return sectionNode;
 }
 
@@ -2625,6 +2677,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       circuit: renderCircuit(currentModel, i18n, loc),
       steelPathShop: renderSteelPathShop(currentModel, i18n, loc),
       steelPathIncursions: renderSteelPathIncursions(currentModel, i18n, loc),
+      tenetWeapons: renderWeaponStore('tenet', i18n, loc),
+      codaWeapons: renderWeaponStore('coda', i18n, loc),
       archimedeaDeep: renderArchimedea(currentModel, i18n, loc, 'deep'),
       archimedeaTemporal: renderArchimedea(currentModel, i18n, loc, 'temporal'),
       fissuresNormal: renderFissureModule(currentModel, i18n, loc, 'fissuresNormal', 'normal', 'section.fissuresNormal'),

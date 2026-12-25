@@ -138,6 +138,7 @@ async function main() {
     glyphs,
     glyphBase: './public/assets/glyphs/',
     paletteIconBase: './public/assets/icons/palettes/',
+    elementIconBase: './public/assets/icons/elements/',
     drops,
     steelPath,
     kim,

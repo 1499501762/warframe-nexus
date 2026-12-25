@@ -347,6 +347,13 @@ export function createLocalizer(lang, terms) {
       || fallbackText(text);
   }
 
+  function element(value) {
+    const text = String(value ?? '').trim();
+    if (!text) return '';
+    if (!isZh) return text;
+    return elements[text] || exact(text) || fallbackText(text);
+  }
+
   function conquest(kind, key, field = 'name', fallback = '') {
     if (!isZh) return fallback || '';
     const table = kind === 'deep' ? conquestData.lab : kind === 'temporal' ? conquestData.hex : conquestData.conditions;
@@ -421,6 +428,7 @@ export function createLocalizer(lang, terms) {
     modifier,
     modifierFlavor,
     bountyType,
+    element,
     normalizeChineseCopy,
     sentence,
     conquest,

@@ -10,6 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { loadOfficialWorldstate } from './src/official.mjs';
+import { bundledWeaponStores, fetchWikiWeaponStores } from './src/wiki-weapon-stores.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -21,6 +22,8 @@ const FRESH_MIN_INTERVAL_MS = readIntEnv('WF_FRESH_MIN_INTERVAL_MS', 5_000);
 const FAILURE_BASE_MS = 15_000;
 const FAILURE_MAX_MS = 300_000;
 const STATIC_CACHE_LIMIT = 128;
+const WIKI_STORES_TTL_MS = 30 * 60 * 1000;
+const WIKI_STORES_FAILURE_MS = 5 * 60 * 1000;
 const allowedOrigins = new Set(
   (process.env.WF_ALLOWED_ORIGINS || [
     'https://zjm960929.github.io',
@@ -54,6 +57,8 @@ const memoryCache = new Map();
 const inflight = new Map();
 const gzipCache = new Map();
 const rateBuckets = new Map();
+let weaponStoresEntry = null;
+let weaponStoresInflight = null;
 
 function readIntEnv(name, fallback) {
   const value = Number.parseInt(process.env[name] || '', 10);
@@ -297,6 +302,93 @@ async function getWorldstate(lang, { fresh = false, region = 'global' } = {}) {
   return task;
 }
 
+function weaponStoresEnvelope(entry, cacheStatus, now = Date.now()) {
+  return {
+    data: entry.data,
+    meta: {
+      source: entry.source,
+      snapshot: entry.snapshot || null,
+      fetchedAt: entry.fetchedAtMs ? new Date(entry.fetchedAtMs).toISOString() : null,
+      fetchedAtMs: entry.fetchedAtMs || 0,
+      stale: cacheStatus !== 'fresh' && cacheStatus !== 'hit',
+      cacheStatus,
+      error: entry.error || null,
+      cooldownUntil: entry.cooldownUntil > now ? entry.cooldownUntil : 0,
+    },
+  };
+}
+
+function fallbackWeaponStores(now, error) {
+  const data = bundledWeaponStores(now);
+  return {
+    data,
+    source: 'bundled-snapshot',
+    snapshot: data.snapshot,
+    fetchedAtMs: 0,
+    cacheUntilMs: 0,
+    lastAttemptAtMs: now,
+    failureCount: 1,
+    cooldownUntil: now + WIKI_STORES_FAILURE_MS,
+    error: error?.message || null,
+  };
+}
+
+async function getWeaponStores({ fresh = false } = {}) {
+  const now = Date.now();
+  if (!weaponStoresEntry) {
+    // A bundled fallback is always available, even on a cold Render instance.
+    weaponStoresEntry = fallbackWeaponStores(now, null);
+    weaponStoresEntry.cooldownUntil = 0;
+  }
+  if (!fresh && weaponStoresEntry.cacheUntilMs > now) {
+    return weaponStoresEnvelope(weaponStoresEntry, 'hit', now);
+  }
+  if (weaponStoresEntry.cooldownUntil > now) {
+    return weaponStoresEnvelope(weaponStoresEntry, 'stale', now);
+  }
+  if (weaponStoresInflight) return weaponStoresInflight;
+  const previous = weaponStoresEntry;
+  weaponStoresInflight = (async () => {
+    try {
+      const data = await fetchWikiWeaponStores({ now });
+      const fetchedAtMs = Date.now();
+      const nextReset = Math.min(
+        Date.parse(data.tenet.resetsAt),
+        Date.parse(data.coda.resetsAt),
+      );
+      weaponStoresEntry = {
+        data,
+        source: 'wiki.warframe.com',
+        snapshot: null,
+        fetchedAtMs,
+        cacheUntilMs: Math.min(fetchedAtMs + WIKI_STORES_TTL_MS, nextReset),
+        lastAttemptAtMs: fetchedAtMs,
+        failureCount: 0,
+        cooldownUntil: 0,
+        error: null,
+      };
+      return weaponStoresEnvelope(weaponStoresEntry, 'fresh', fetchedAtMs);
+    } catch (error) {
+      const failureCount = (previous?.failureCount || 0) + 1;
+      const cooldownUntil = Date.now() + Math.min(
+        WIKI_STORES_FAILURE_MS * 2 ** Math.min(failureCount - 1, 4),
+        60 * 60 * 1000,
+      );
+      weaponStoresEntry = {
+        ...previous,
+        failureCount,
+        lastAttemptAtMs: Date.now(),
+        cooldownUntil,
+        error: error.message || 'Wiki weapon-store request failed',
+      };
+      return weaponStoresEnvelope(weaponStoresEntry, 'stale', Date.now());
+    } finally {
+      weaponStoresInflight = null;
+    }
+  })();
+  return weaponStoresInflight;
+}
+
 function setSecurityHeaders(response) {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -455,6 +547,18 @@ const server = http.createServer(async (request, response) => {
 
   if (url.pathname === '/api/health') {
     sendJson(response, 200, { ok: true, now: new Date().toISOString() });
+    return;
+  }
+
+  if (url.pathname === '/api/weapon-stores') {
+    if (!takeToken(`weapon-stores:${ip}`, 30, 1_000)) {
+      sendJson(response, 429, { error: 'rate_limited' }, { 'Retry-After': '1' });
+      return;
+    }
+    const envelope = await getWeaponStores({ fresh: url.searchParams.get('fresh') === '1' });
+    sendJson(response, 200, envelope, {
+      'X-WF-Cache': envelope.meta.cacheStatus || 'unknown',
+    });
     return;
   }
 

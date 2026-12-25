@@ -1,9 +1,9 @@
 {
   "meta": {
-    "generatedAt": "2026-12-20T07:46:58.339Z",
+    "generatedAt": "2026-12-21T01:14:01.315Z",
     "source": "Warframe_zh_en.tsv",
     "note": "Official Simplified Chinese strings extracted with ee-localization. English fallback is retained when no direct entry exists.",
-    "version": "48faa2e24fee5164"
+    "version": "021bccf1eb93b736"
   },
   "strings": {
     "1999": "1999",
@@ -46955,7 +46955,9 @@
     "resource theft": "资源搜掠",
     "tax the taxmen": "向税务官课税",
     "served cold": "冷餐",
-    "falling star": "陨星"
+    "falling star": "陨星",
+    "sabotage the enemy supply lines": "破坏 Grineer 的补给线",
+    "plague star": "瘟疫之星"
   },
   "conquest": {
     "conditions": {

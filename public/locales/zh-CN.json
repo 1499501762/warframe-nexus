@@ -705,5 +705,7 @@
   "palette.matches.title": "最接近的颜色",
   "palette.matches.lede": "跨全部调色盘按相似度排序。",
   "palette.matches.label": "跨调色盘最接近的颜色",
-  "kim.flow.zoomSliderLabel": "流程图缩放比例"
+  "kim.flow.zoomSliderLabel": "流程图缩放比例",
+  "section.tenetWeapons": "信条武器",
+  "section.codaWeapons": "终幕武器"
 }
