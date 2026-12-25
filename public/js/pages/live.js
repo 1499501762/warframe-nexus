@@ -12,7 +12,13 @@ import { hasCjk } from '../localize.js';
 import { findRivenWeapon } from '../riven-weapons.js';
 import { darvoFallbackToken, sortieFallbackToken } from '../time.js';
 import { resolveSteelPathIncursions } from '../steel-path-incursions.js';
-import { WEAPON_ELEMENT_ICONS, WEAPON_STORES, nextWeaponStoreReset } from '../weapon-stores.js';
+import {
+  WEAPON_ELEMENT_ICONS,
+  WEAPON_NAME_ZH,
+  WEAPON_STORES,
+  fetchRemoteWeaponStores,
+  nextWeaponStoreReset,
+} from '../weapon-stores.js';
 import { computeBountyJobs, HEX_ALLY_AGENTS } from '../bounty-seed.js';
 import {
   BOUNTY_ALLY_NAMES,
@@ -793,15 +799,18 @@ function renderDarvo(model, i18n, loc) {
   return sectionNode;
 }
 
-function renderWeaponStore(storeKey, i18n, loc) {
+function renderWeaponStore(storeKey, i18n, loc, remoteStores = null) {
   const store = WEAPON_STORES[storeKey];
   const iconBase = globalThis.__WF_NEXUS_EMBEDDED__?.elementIconBase
     || './assets/icons/elements/';
-  const rows = store.offers.map((offer) => {
+  const remoteOffers = remoteStores?.[storeKey]?.offers;
+  const offers = Array.isArray(remoteOffers) && remoteOffers.length ? remoteOffers : store.offers;
+  const rows = offers.map((offer) => {
     const element = loc.element(offer.element);
     const icon = new URL(`${iconBase}${WEAPON_ELEMENT_ICONS[offer.element]}`, document.baseURI).href;
+    const zhName = offer.zh || WEAPON_NAME_ZH[offer.en] || offer.en;
     return el('li', { class: 'weapon-store-item' },
-      el('span', { class: 'weapon-store-item__name', text: loc.isZh ? offer.zh : offer.en }),
+      el('span', { class: 'weapon-store-item__name', text: loc.isZh ? zhName : offer.en }),
       el('span', { class: 'weapon-store-item__bonus' },
         el('span', { class: 'weapon-store-item__element' },
           el('img', {
@@ -1580,6 +1589,9 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let currentMeta = meta;
   let currentError = error;
   let loading = false;
+  let remoteWeaponStores = null;
+  let weaponStoresAlive = true;
+  let weaponStoresLoading = false;
   let layoutOrder = loadLayoutOrder();
   let currentModules = null;
   let currentWarning = null;
@@ -2677,8 +2689,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       circuit: renderCircuit(currentModel, i18n, loc),
       steelPathShop: renderSteelPathShop(currentModel, i18n, loc),
       steelPathIncursions: renderSteelPathIncursions(currentModel, i18n, loc),
-      tenetWeapons: renderWeaponStore('tenet', i18n, loc),
-      codaWeapons: renderWeaponStore('coda', i18n, loc),
+      tenetWeapons: renderWeaponStore('tenet', i18n, loc, remoteWeaponStores),
+      codaWeapons: renderWeaponStore('coda', i18n, loc, remoteWeaponStores),
       archimedeaDeep: renderArchimedea(currentModel, i18n, loc, 'deep'),
       archimedeaTemporal: renderArchimedea(currentModel, i18n, loc, 'temporal'),
       fissuresNormal: renderFissureModule(currentModel, i18n, loc, 'fissuresNormal', 'normal', 'section.fissuresNormal'),
@@ -2719,6 +2731,23 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if ('loading' in next) setLoading(next.loading);
     renderStatus();
     renderBody({ preserveScroll: true });
+    refreshWeaponStores();
+  }
+
+  function refreshWeaponStores() {
+    if (weaponStoresLoading) return;
+    weaponStoresLoading = true;
+    fetchRemoteWeaponStores().then((payload) => {
+      if (!weaponStoresAlive || !payload?.data) return;
+      const next = payload.data;
+      if (JSON.stringify(next) === JSON.stringify(remoteWeaponStores)) return;
+      remoteWeaponStores = next;
+      if (currentModel) renderBody({ preserveScroll: true });
+    }).catch(() => {
+      // The bundled offers remain visible when Render or the Wiki is unavailable.
+    }).finally(() => {
+      weaponStoresLoading = false;
+    });
   }
 
   let masonryWidth = window.innerWidth;
@@ -2736,12 +2765,14 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   renderLayoutEditor();
   renderStatus();
   renderBody();
+  refreshWeaponStores();
   completedTimer = window.setInterval(restoreCompletedModules, 60_000);
   return {
     node: page,
     update,
     setLoading,
     _cleanup() {
+      weaponStoresAlive = false;
       endDrag(false);
       document.removeEventListener('dragover', onDocumentDragOver);
       window.removeEventListener('resize', onResize);

@@ -162,6 +162,8 @@ function registerIpc() {
     return fetchRivenTradeText();
   });
 
+  ipcMain.handle('wf-nexus:weapon-stores', async () => worldstateClient.fetchWeaponStores());
+
   ipcMain.handle('wf-nexus:diagnostics', async () => ({
     source: diagnostics.lastWorldstateSource,
     fallbackReason: diagnostics.lastWorldstateFallbackReason,

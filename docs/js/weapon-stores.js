@@ -22,6 +22,28 @@ export const WEAPON_ELEMENT_ICONS = Object.freeze({
   Electricity: 'ElectricitySymbol.png',
 });
 
+/** Official Chinese names from the extracted Warframe localization table. */
+export const WEAPON_NAME_ZH = Object.freeze({
+  'Tenet Ferrox': '信条·铁晶磁轨炮',
+  'Tenet Grigori': '信条·格里高利',
+  'Tenet Livia': '信条·莉薇娅',
+  'Tenet Exec': '信条·枢密',
+  'Tenet Agendus': '信条·集议',
+  'Coda Bassocyst': '终幕·低音爆囊',
+  'Coda Bubonico': '终幕·横痃重炮',
+  'Coda Catabolyst': '终幕·异化者',
+  'Coda Caustacyst': '终幕·灼蚀变体镰',
+  'Coda Hema': '终幕·血肢',
+  'Coda Hirudo': '终幕·蚂蟥',
+  'Coda Mire': '终幕·米尔',
+  'Coda Pathocyst': '终幕·病囊飞刃',
+  'Coda Pox': '终幕·脓痘',
+  'Coda Sporothrix': '终幕·孢丝感染枪',
+  'Coda Synapse': '终幕·突触生化枪',
+  'Coda Tysis': '终幕·啐沫者',
+  'Coda Motovore': '终幕·噬轮',
+});
+
 export const WEAPON_STORES = Object.freeze({
   tenet: Object.freeze({
     key: 'tenetWeapons',
@@ -61,4 +83,50 @@ export function nextWeaponStoreReset(storeKey, now = Date.now()) {
   const next = store.epoch
     + (Math.floor((timestamp - store.epoch) / WEAPON_STORE_ROTATION_MS) + 1) * WEAPON_STORE_ROTATION_MS;
   return new Date(next);
+}
+
+function validOffers(offers) {
+  return Array.isArray(offers) && offers.length > 0 && offers.every((offer) => (
+    typeof offer?.en === 'string'
+    && Boolean(WEAPON_ELEMENT_ICONS[offer.element])
+    && Number.isFinite(offer.bonus)
+    && offer.bonus > 0
+    && offer.bonus <= 100
+  ));
+}
+
+/** Fetch the latest Wiki-derived store data through the Render service. */
+export async function fetchRemoteWeaponStores({ fetchImpl = globalThis.fetch, timeoutMs = 30_000 } = {}) {
+  const desktop = globalThis.wfNexusDesktop;
+  if (typeof desktop?.fetchWeaponStores === 'function') {
+    const payload = await desktop.fetchWeaponStores();
+    if (!validOffers(payload?.data?.tenet?.offers) || !validOffers(payload?.data?.coda?.offers)) {
+      throw new Error('Malformed weapon-store data');
+    }
+    return payload;
+  }
+  const doc = globalThis.document;
+  if (!doc || typeof fetchImpl !== 'function') throw new Error('Weapon-store API is unavailable');
+  const configured = doc.querySelector('meta[name="wf-nexus-api"]')?.content?.trim();
+  let url;
+  if (configured) {
+    const base = new URL(configured, doc.baseURI);
+    const normalized = base.href.endsWith('/') ? base.href : `${base.href}/`;
+    url = new URL('api/weapon-stores', normalized);
+  } else if (/^https?:$/i.test(globalThis.location?.protocol || '')) {
+    url = new URL('api/weapon-stores', doc.baseURI);
+  } else {
+    throw new Error('Weapon-store API is unavailable in standalone mode');
+  }
+  const response = await fetchImpl(url, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(timeoutMs),
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error(`Weapon-store API returned HTTP ${response.status}`);
+  const payload = await response.json();
+  if (!validOffers(payload?.data?.tenet?.offers) || !validOffers(payload?.data?.coda?.offers)) {
+    throw new Error('Malformed weapon-store data');
+  }
+  return payload;
 }

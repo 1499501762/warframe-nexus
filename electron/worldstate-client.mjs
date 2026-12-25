@@ -162,5 +162,36 @@ export function createWorldstateClient({
     return next;
   }
 
-  return { fetchWorldstate };
+  async function fetchWeaponStores() {
+    const url = new URL('api/weapon-stores', base);
+    let response;
+    try {
+      response = await fetchImpl(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'warframe-nexus-desktop',
+        },
+        signal: AbortSignal.timeout(renderTimeoutMs),
+        cache: 'no-store',
+      });
+    } catch (error) {
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        throw new Error(`Render API timed out after ${renderTimeoutMs}ms`);
+      }
+      throw new Error(`Render API request failed: ${errorMessage(error)}`);
+    }
+    if (!response.ok) throw new Error(`Render API returned HTTP ${response.status}`);
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error('Render API returned invalid JSON');
+    }
+    if (!Array.isArray(payload?.data?.tenet?.offers) || !Array.isArray(payload?.data?.coda?.offers)) {
+      throw new Error('Render API returned invalid weapon-store data');
+    }
+    return payload;
+  }
+
+  return { fetchWorldstate, fetchWeaponStores };
 }

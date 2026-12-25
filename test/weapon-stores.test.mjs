@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createLocalizer } from '../public/js/localize.js';
 import {
   WEAPON_ELEMENT_ICONS,
+  WEAPON_NAME_ZH,
   WEAPON_STORES,
   WEAPON_STORE_ROTATION_MS,
   nextWeaponStoreReset,
@@ -20,6 +21,9 @@ test('weapon store snapshots contain the current Tenet and Coda offers', () => {
   const coda = Object.fromEntries(WEAPON_STORES.coda.offers.map((offer) => [offer.en, offer]));
   assert.equal(WEAPON_STORES.tenet.offers.length, 5);
   assert.equal(WEAPON_STORES.coda.offers.length, 7);
+  assert.equal(Object.keys(WEAPON_NAME_ZH).length, 18);
+  assert.equal(WEAPON_NAME_ZH['Coda Mire'], '终幕·米尔');
+  assert.equal(WEAPON_NAME_ZH['Coda Motovore'], '终幕·噬轮');
   assert.equal(WEAPON_STORES.coda.batch, 'B');
   assert.deepEqual(
     { element: tenet['Tenet Ferrox'].element, bonus: tenet['Tenet Ferrox'].bonus },
@@ -40,6 +44,7 @@ test('weapon store snapshots contain the current Tenet and Coda offers', () => {
   for (const offer of [...WEAPON_STORES.tenet.offers, ...WEAPON_STORES.coda.offers]) {
     assert.ok(offer.bonus > 0 && offer.bonus <= 100, offer.en);
     assert.ok(offer.zh.includes('·'), `${offer.en} needs its official Chinese name`);
+    assert.equal(WEAPON_NAME_ZH[offer.en], offer.zh, offer.en);
     assert.notEqual(offer.zh, offer.en, offer.en);
     assert.ok(WEAPON_ELEMENT_ICONS[offer.element], offer.element);
     assert.notEqual(loc.element(offer.element), offer.element, offer.element);

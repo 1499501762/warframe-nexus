@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { fetchRivenTradeText, OFFICIAL_RIVEN_TRADE_URL } from '../electron/riven-trade-client.mjs';
+import { createWorldstateClient } from '../electron/worldstate-client.mjs';
 import { fetchRivenTradeData } from '../public/js/riven-trade.js';
 
 const SAMPLE = `[
@@ -35,6 +36,29 @@ test('desktop main process fetches the official weekly Riven payload', async () 
   assert.equal(result.text, SAMPLE);
   assert.equal(result.updatedAt, '2026-12-14T01:00:03.000Z');
   assert.equal(result.source, OFFICIAL_RIVEN_TRADE_URL);
+});
+
+test('desktop main process fetches weapon stores from the same Render service', async () => {
+  const calls = [];
+  const client = createWorldstateClient({
+    renderApiBase: 'https://render.example',
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options });
+      return new Response(JSON.stringify({
+        data: {
+          tenet: { offers: [{ en: 'Tenet Ferrox', element: 'Heat', bonus: 31 }] },
+          coda: { offers: [{ en: 'Coda Bubonico', element: 'Impact', bonus: 56.4 }] },
+        },
+        meta: { source: 'wiki.warframe.com', stale: false },
+      }), { status: 200 });
+    },
+    loadOfficial: async () => { throw new Error('not used'); },
+  });
+  const payload = await client.fetchWeaponStores();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://render.example/api/weapon-stores');
+  assert.equal(calls[0].options.cache, 'no-store');
+  assert.equal(payload.data.coda.offers[0].en, 'Coda Bubonico');
 });
 
 test('desktop main process reports official Riven HTTP and timeout errors', async () => {

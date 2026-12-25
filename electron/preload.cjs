@@ -8,5 +8,6 @@ contextBridge.exposeInMainWorld('wfNexusDesktop', {
     fresh: Boolean(options.fresh),
   }),
   getRivenTradeData: () => ipcRenderer.invoke('wf-nexus:riven-trade'),
+  fetchWeaponStores: () => ipcRenderer.invoke('wf-nexus:weapon-stores'),
   getDiagnostics: () => ipcRenderer.invoke('wf-nexus:diagnostics'),
 });
