@@ -10,6 +10,8 @@
   "colors.title": "自定义主题颜色",
   "colors.description": "选择界面配色。修改会立即预览，并保存在本机浏览器。",
   "colors.advanced": "高级功能色",
+  "colors.autoAdvanced": "自动生成",
+  "colors.autoAdvancedHint": "开启后按核心颜色以类似 Material 3 的色调生成高级功能色；关闭后可逐个编辑。",
   "colors.close": "关闭颜色设置",
   "colors.done": "完成",
   "colors.restore": "恢复默认颜色",
