@@ -9444,6 +9444,18 @@ html.green-screen .panel {
   box-shadow: none !important;
 }
 
+html.green-screen .module-pager {
+  display: none !important;
+}
+
+html.green-screen .module.has-custom-height.is-paged > .module__content {
+  scrollbar-width: auto;
+}
+
+html.green-screen .module.has-custom-height.is-paged > .module__content::-webkit-scrollbar {
+  display: block;
+}
+
 html.green-screen .tab-group .tab-panel .section-heading__title h2 {
   display: block !important;
 }
