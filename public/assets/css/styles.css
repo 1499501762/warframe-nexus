@@ -9440,7 +9440,6 @@ html.green-screen .live-body {
 }
 
 html.green-screen .panel {
-  border: 2px solid var(--text) !important;
   box-shadow: none !important;
 }
 
@@ -9448,12 +9447,9 @@ html.green-screen .module-pager {
   display: none !important;
 }
 
-html.green-screen .module.has-custom-height.is-paged > .module__content {
-  scrollbar-width: auto;
-}
-
-html.green-screen .module.has-custom-height.is-paged > .module__content::-webkit-scrollbar {
-  display: block;
+html.green-screen .module.has-custom-height.has-overflow.is-paged > .module-scrollbar {
+  visibility: visible;
+  pointer-events: auto;
 }
 
 html.green-screen .tab-group .tab-panel .section-heading__title h2 {

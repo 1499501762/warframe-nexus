@@ -45,13 +45,16 @@ test('the pre-paint boot script enters green mode before applying custom colors'
   assert.ok(indexHtml.includes('if (!greenScreenRequested)'));
 });
 
-test('green-screen panels keep their rounded border without shadows', () => {
+test('green-screen panels keep their theme border and rounded corners without shadows', () => {
   const greenStyles = stylesCss.slice(stylesCss.indexOf('/* Green-screen / OBS display mode. */'));
+  const panelRule = greenStyles.match(/\.green-screen \.panel\s*\{([^}]*)\}/)?.[1] || '';
   assert.doesNotMatch(greenStyles, /--radius(?:-sm|-lg)?:\s*0\b/);
   assert.doesNotMatch(greenStyles, /\.green-screen \.panel\s*\{[^}]*border-radius:\s*0/);
+  assert.doesNotMatch(panelRule, /\bborder(?:-width|-style|-color)?\s*:/);
+  assert.match(panelRule, /box-shadow:\s*none !important;/);
   assert.match(
     greenStyles,
-    /\.green-screen \.panel\s*\{[^}]*border:\s*2px solid var\(--text\) !important;[^}]*box-shadow:\s*none !important;/,
+    /\.green-screen \.module\.has-custom-height\.has-overflow\.is-paged > \.module-scrollbar\s*\{[^}]*visibility:\s*visible;/,
   );
 });
 
