@@ -9344,9 +9344,6 @@ html {
 
 html.green-screen {
   --green-screen-key: #00ff00;
-  --radius-sm: 0;
-  --radius: 0;
-  --radius-lg: 0;
   --shadow: none;
   --shadow-strong: none;
   background: var(--green-screen-key) !important;
@@ -9382,7 +9379,6 @@ html.green-screen .live-body {
 
 html.green-screen .panel {
   border: 2px solid var(--text) !important;
-  border-radius: 0 !important;
   box-shadow: none !important;
 }
 

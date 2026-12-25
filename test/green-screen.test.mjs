@@ -13,6 +13,7 @@ import {
 } from '../public/js/green-screen.js';
 
 const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const stylesCss = readFileSync(new URL('../public/assets/css/styles.css', import.meta.url), 'utf8');
 
 test('green-screen URL mode only accepts bg=green', () => {
   assert.equal(isGreenScreenQuery('?bg=green'), true);
@@ -42,6 +43,16 @@ test('the pre-paint boot script enters green mode before applying custom colors'
   assert.ok(indexHtml.includes(`localStorage.getItem('${GREEN_SCREEN_MODE_KEY}') === 'on'`));
   assert.ok(indexHtml.includes("classList.add('green-screen')"));
   assert.ok(indexHtml.includes('if (!greenScreenRequested)'));
+});
+
+test('green-screen panels keep their rounded border without shadows', () => {
+  const greenStyles = stylesCss.slice(stylesCss.indexOf('/* Green-screen / OBS display mode. */'));
+  assert.doesNotMatch(greenStyles, /--radius(?:-sm|-lg)?:\s*0\b/);
+  assert.doesNotMatch(greenStyles, /\.green-screen \.panel\s*\{[^}]*border-radius:\s*0/);
+  assert.match(
+    greenStyles,
+    /\.green-screen \.panel\s*\{[^}]*border:\s*2px solid var\(--text\) !important;[^}]*box-shadow:\s*none !important;/,
+  );
 });
 
 test('module selection only filters while green-screen mode is active', () => {
