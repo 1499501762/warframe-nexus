@@ -125,6 +125,15 @@ test('vendor rotation rejects mismatched expiries and item counts', async () => 
     fetchVendorWeaponStores({ fetchImpl: respondWith(invalidValidation, codaPayload()).fetchImpl, now }),
     /Invalid tenet expiry validation/,
   );
+
+  const expiredValidation = tenetPayload({
+    expiry_validation: { status: 'expired' },
+  });
+  const data = await fetchVendorWeaponStores({
+    fetchImpl: respondWith(expiredValidation, codaPayload()).fetchImpl,
+    now,
+  });
+  assert.equal(data.tenet.offers.length, 2);
 });
 
 test('vendor rotation surfaces HTTP and payload errors', async () => {

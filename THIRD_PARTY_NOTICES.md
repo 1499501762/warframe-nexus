@@ -29,7 +29,10 @@ license notices in its packaged runtime.
 Weapon-store rotation data for the Tenet and Coda offers is read from the
 project-maintained public dataset at
 <https://github.com/1499501762/warframe-vendor-rotation-public>. Its expiry
-timestamps follow the four-day UTC vendor rotations.
+timestamps follow the four-day UTC vendor rotations. When that dataset cannot
+confirm a current rotation, the server falls back to the public Warframe Wiki
+pages <https://wiki.warframe.com/w/Tenet_Weapons> and
+<https://wiki.warframe.com/w/Coda_Weapons>.
 
 Warframe game data, names, and assets are property of Digital Extremes. This is
 an unofficial fan project and is not affiliated with Digital Extremes.

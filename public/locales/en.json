@@ -707,5 +707,6 @@
   "palette.matches.label": "Closest colors across palettes",
   "kim.flow.zoomSliderLabel": "Flowchart zoom level",
   "section.tenetWeapons": "Tenet Weapons",
-  "section.codaWeapons": "Coda Weapons"
+  "section.codaWeapons": "Coda Weapons",
+  "weaponStore.expired": "Data source expired"
 }

@@ -10,7 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { loadOfficialWorldstate } from './src/official.mjs';
-import { bundledWeaponStores, fetchVendorWeaponStores } from './src/vendor-rotation.mjs';
+import { WeaponStoreService } from './src/weapon-store-service.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -22,8 +22,6 @@ const FRESH_MIN_INTERVAL_MS = readIntEnv('WF_FRESH_MIN_INTERVAL_MS', 5_000);
 const FAILURE_BASE_MS = 15_000;
 const FAILURE_MAX_MS = 300_000;
 const STATIC_CACHE_LIMIT = 128;
-const VENDOR_STORES_TTL_MS = 30 * 60 * 1000;
-const VENDOR_STORES_FAILURE_MS = 5 * 60 * 1000;
 const allowedOrigins = new Set(
   (process.env.WF_ALLOWED_ORIGINS || [
     'https://zjm960929.github.io',
@@ -57,8 +55,7 @@ const memoryCache = new Map();
 const inflight = new Map();
 const gzipCache = new Map();
 const rateBuckets = new Map();
-let weaponStoresEntry = null;
-let weaponStoresInflight = null;
+const weaponStoreService = new WeaponStoreService();
 
 function readIntEnv(name, fallback) {
   const value = Number.parseInt(process.env[name] || '', 10);
@@ -302,91 +299,8 @@ async function getWorldstate(lang, { fresh = false, region = 'global' } = {}) {
   return task;
 }
 
-function weaponStoresEnvelope(entry, cacheStatus, now = Date.now()) {
-  return {
-    data: entry.data,
-    meta: {
-      source: entry.source,
-      snapshot: entry.snapshot || null,
-      fetchedAt: entry.fetchedAtMs ? new Date(entry.fetchedAtMs).toISOString() : null,
-      fetchedAtMs: entry.fetchedAtMs || 0,
-      stale: cacheStatus !== 'fresh' && cacheStatus !== 'hit',
-      cacheStatus,
-      error: entry.error || null,
-      cooldownUntil: entry.cooldownUntil > now ? entry.cooldownUntil : 0,
-    },
-  };
-}
-
-function fallbackWeaponStores(now, error) {
-  const data = bundledWeaponStores(now);
-  return {
-    data,
-    source: 'bundled-snapshot',
-    snapshot: data.snapshot,
-    fetchedAtMs: 0,
-    cacheUntilMs: 0,
-    lastAttemptAtMs: now,
-    failureCount: 1,
-    cooldownUntil: now + VENDOR_STORES_FAILURE_MS,
-    error: error?.message || null,
-  };
-}
-
 async function getWeaponStores({ fresh = false } = {}) {
-  const now = Date.now();
-  if (!weaponStoresEntry) {
-    // A bundled fallback is always available, even on a cold Render instance.
-    weaponStoresEntry = fallbackWeaponStores(now, null);
-    weaponStoresEntry.cooldownUntil = 0;
-  }
-  if (!fresh && weaponStoresEntry.cacheUntilMs > now) {
-    return weaponStoresEnvelope(weaponStoresEntry, 'hit', now);
-  }
-  if (weaponStoresEntry.cooldownUntil > now) {
-    return weaponStoresEnvelope(weaponStoresEntry, 'stale', now);
-  }
-  if (weaponStoresInflight) return weaponStoresInflight;
-  const previous = weaponStoresEntry;
-  weaponStoresInflight = (async () => {
-    try {
-      const data = await fetchVendorWeaponStores({ now });
-      const fetchedAtMs = Date.now();
-      const nextReset = Math.min(
-        Date.parse(data.tenet.resetsAt),
-        Date.parse(data.coda.resetsAt),
-      );
-      weaponStoresEntry = {
-        data,
-        source: 'warframe-vendor-rotation-public',
-        snapshot: null,
-        fetchedAtMs,
-        cacheUntilMs: Math.min(fetchedAtMs + VENDOR_STORES_TTL_MS, Number.isFinite(nextReset) && nextReset > fetchedAtMs ? nextReset : Infinity),
-        lastAttemptAtMs: fetchedAtMs,
-        failureCount: 0,
-        cooldownUntil: 0,
-        error: null,
-      };
-      return weaponStoresEnvelope(weaponStoresEntry, 'fresh', fetchedAtMs);
-    } catch (error) {
-      const failureCount = (previous?.failureCount || 0) + 1;
-      const cooldownUntil = Date.now() + Math.min(
-        VENDOR_STORES_FAILURE_MS * 2 ** Math.min(failureCount - 1, 4),
-        60 * 60 * 1000,
-      );
-      weaponStoresEntry = {
-        ...previous,
-        failureCount,
-        lastAttemptAtMs: Date.now(),
-        cooldownUntil,
-        error: error.message || 'Weapon-store request failed',
-      };
-      return weaponStoresEnvelope(weaponStoresEntry, 'stale', Date.now());
-    } finally {
-      weaponStoresInflight = null;
-    }
-  })();
-  return weaponStoresInflight;
+  return weaponStoreService.getEnvelope({ fresh });
 }
 
 function setSecurityHeaders(response) {
@@ -616,6 +530,7 @@ server.listen(PORT, HOST, () => {
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
+    weaponStoreService.dispose();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 3000).unref();
   });

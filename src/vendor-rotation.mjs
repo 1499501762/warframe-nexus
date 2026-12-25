@@ -66,6 +66,7 @@ function validateRotation(payload, scope) {
     payload.expiry_validation
     && payload.expiry_validation.status
     && payload.expiry_validation.status !== 'valid'
+    && payload.expiry_validation.status !== 'expired'
   ) {
     throw new Error(
       `Invalid ${scope} expiry validation: ${payload.expiry_validation.status}`
@@ -106,28 +107,33 @@ async function fetchRotation(scope, { fetchImpl, timeoutMs }) {
   return validateRotation(payload, scope);
 }
 
-export async function fetchVendorWeaponStores({
+export async function fetchVendorWeaponStore(scope, {
   fetchImpl = globalThis.fetch,
   now = Date.now(),
   timeoutMs = 20_000,
 } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('Fetch is not available');
   const timestamp = now instanceof Date ? now.getTime() : Number(now);
-  const [tenetData, codaData] = await Promise.all([
-    fetchRotation('tenet', { fetchImpl, timeoutMs }),
-    fetchRotation('coda', { fetchImpl, timeoutMs }),
-  ]);
+  const data = await fetchRotation(scope, { fetchImpl, timeoutMs });
   return {
-    tenet: {
-      offers: tenetData.offers,
-      resetsAt: new Date(tenetData.expiresAtMs).toISOString(),
-    },
-    coda: {
-      batch: codaBatchAt(timestamp),
-      offers: codaData.offers,
-      resetsAt: new Date(codaData.expiresAtMs).toISOString(),
-    },
+    ...(scope === 'coda' ? { batch: codaBatchAt(timestamp) } : {}),
+    offers: data.offers,
+    resetsAt: new Date(data.expiresAtMs).toISOString(),
+    expiresAtMs: data.expiresAtMs,
   };
+}
+
+export async function fetchVendorWeaponStores({
+  fetchImpl = globalThis.fetch,
+  now = Date.now(),
+  timeoutMs = 20_000,
+} = {}) {
+  if (typeof fetchImpl !== 'function') throw new Error('Fetch is not available');
+  const [tenet, coda] = await Promise.all([
+    fetchVendorWeaponStore('tenet', { fetchImpl, now, timeoutMs }),
+    fetchVendorWeaponStore('coda', { fetchImpl, now, timeoutMs }),
+  ]);
+  return { tenet, coda };
 }
 
 export function bundledWeaponStores(now = Date.now()) {

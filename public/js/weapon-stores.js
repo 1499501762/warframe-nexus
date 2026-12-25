@@ -3,8 +3,10 @@
  *
  * The bundled offers mirror the vendor rotation dataset published at
  * https://1499501762.github.io/warframe-vendor-rotation-public/api/vendor/
- * and are used when the server API is unavailable. Reset times are calculated
- * locally from the four-day UTC rotation epochs.
+ * and are used as the final fallback when the server API is unavailable.
+ * The server prefers that dataset and falls back to the Warframe Wiki source
+ * when it cannot confirm a newer rotation. Reset times are calculated locally
+ * from the four-day UTC rotation epochs.
  */
 
 export const WEAPON_STORE_ROTATION_MS = 4 * 24 * 60 * 60 * 1000;
@@ -101,7 +103,7 @@ function validOffers(offers) {
   ));
 }
 
-/** Fetch the latest Wiki-derived store data through the Render service. */
+/** Fetch the latest server-resolved store data (preferred dataset, then Wiki fallback). */
 export async function fetchRemoteWeaponStores({ fetchImpl = globalThis.fetch, timeoutMs = 30_000 } = {}) {
   const desktop = globalThis.wfNexusDesktop;
   if (typeof desktop?.fetchWeaponStores === 'function') {
