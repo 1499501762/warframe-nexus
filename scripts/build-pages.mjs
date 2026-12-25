@@ -22,6 +22,7 @@ import {
   parseOfficialWorldstate,
 } from '../src/official.mjs';
 import { stampDataVersions } from './stamp-data-versions.mjs';
+import { compactJsonTree, convertPaletteIconsToWebp, minifyCssFile } from './optimize-web-output.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -103,6 +104,7 @@ async function main() {
   await fs.mkdir(out, { recursive: true });
   await fs.cp(PUBLIC_DIR, out, { recursive: true });
 
+  const paletteIcons = await convertPaletteIconsToWebp(out);
   await stampDataVersions(path.join(out, 'data'));
 
   async function bundleWeb() {
@@ -193,12 +195,17 @@ async function main() {
   );
   await fs.writeFile(path.join(out, '.nojekyll'), '', 'utf8');
 
+  const cssBytesRemoved = await minifyCssFile(path.join(out, 'assets', 'css', 'styles.css'));
+  const json = await compactJsonTree(out);
+
   const bytes = (await fs.readdir(path.join(out, 'data')))
     .filter((name) => name.endsWith('.json'))
     .length;
   console.log(`Wrote ${out}`);
   console.log(`  official build: ${buildLabel || 'unknown'}`);
   console.log(`  static snapshots: ${bytes}`);
+  console.log(`  optimized CSS: -${(cssBytesRemoved / 1024).toFixed(1)} KiB; minified ${json.files} JSON files: -${(json.bytesRemoved / 1024).toFixed(1)} KiB`);
+  console.log(`  palette icons: ${paletteIcons.converted} PNG -> WebP @${paletteIcons.targetPx}px (${(paletteIcons.bytesBefore / 1048576).toFixed(2)} -> ${(paletteIcons.bytesAfter / 1048576).toFixed(2)} MiB)`);
   console.log('  GitHub Pages expects this directory as the publish root.');
 }
 

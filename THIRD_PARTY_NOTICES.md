@@ -12,6 +12,8 @@ does not replace them.
 | [class-transformer](https://github.com/typestack/class-transformer) | MIT | Parser model transformation |
 | [reflect-metadata](https://github.com/rbuckton/reflect-metadata) | Apache-2.0 | Decorator metadata for the parser |
 | [Rollup](https://github.com/rollup/rollup) | MIT | Build tooling |
+| [lightningcss](https://github.com/parcel-bundler/lightningcss) | MPL-2.0 | Minify generated CSS |
+| [sharp](https://github.com/lovell/sharp) | Apache-2.0 | Convert palette icons to WebP in generated Pages output |
 | [Tesseract.js](https://github.com/naptha/tesseract.js) | Apache-2.0 | Local browser OCR |
 | [tesseract.js-core](https://github.com/naptha/tesseract.js-core) | Apache-2.0 | Tesseract WASM runtime |
 | [Tesseract tessdata](https://github.com/tesseract-ocr/tessdata) | Apache-2.0 | Chinese and English OCR language data |

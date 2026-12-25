@@ -124,7 +124,7 @@ npm run build:pages
 npm run build:standalone
 ```
 
-`build:drops` refreshes the official drop-table index. `build:kim` rebuilds the compact KIM dialogue dataset from the cached browse.wf graph exports plus the official localization TSV, stamps its content version, and updates `versions.json`. `build:palette` rebuilds the palette dataset from browse.wf's cached ExportFlavour export and the official localization TSV. `build:pages` writes the static site to `docs/`. `build:standalone` writes the self-contained `test.html`.
+`build:drops` refreshes the official drop-table index. `build:kim` rebuilds the compact KIM dialogue dataset from the cached browse.wf graph exports plus the official localization TSV, stamps its content version, and updates `versions.json`. `build:palette` rebuilds the palette dataset from browse.wf's cached ExportFlavour export and the official localization TSV. `build:pages` writes the static site to `docs/`, bundles and minifies `app.js`, converts the generated palette icons to 128px WebP, minifies the generated CSS/JSON output, and writes the static worldstate snapshots. `build:standalone` writes the self-contained `test.html`.
 
 If the official feed is unavailable during a Pages build, the build reuses the committed `worldstate.json` snapshot and continues.
 
@@ -141,6 +141,8 @@ npm run desktop:build   # release preparation only: Windows x64 NSIS installer
 ```
 
 Daily development and testing use the web version: run `npm test`, `npm run build:pages`, and `npm run build:standalone`, then verify `test.html` or `docs/` in a browser. Do not build an Electron test installer for routine changes. Build the Electron installer only when the user is preparing to publish a new version.
+
+`desktop:pack` and `desktop:build` first run `desktop:prepare`, which copies the built site to `.cache/electron-docs` and removes browser-only output from that staged copy before packaging it as `docs/` inside `app.asar`. The staged renderer omits unused source modules, build-input tables, the web manifest, and the service worker while keeping runtime data and OCR assets. The same preparation step stages an English-only copy of `warframe-worldstate-data` with its 13 non-English locale directories removed from the copy; the installed package and original `node_modules` stay untouched. Desktop packages keep only the `zh-CN` and `en-US` Electron locale packs; `tesseract.js` is a development dependency, so its npm tree is not packaged, and the renderer uses the prebuilt OCR files in `docs/assets/ocr/`. `desktop:pack` and `desktop:build` finish by running `desktop:verify`, which checks the produced app for the expected trimmed files. `desktop:start` continues to use the local `docs/` tree for debugging.
 
 The Electron build loads the bundled `docs/` site from a local `wfnexus://app/` protocol. Static databases — localization terms, drop tables, glyphs and images, KIM dialogue data, palette data, Steel Path incursions, arbitration schedules, static worldstate snapshots, and local OCR assets — are inside the app package. Renderer HTTP(S) requests are blocked. External `http`, `https`, and `mailto` links are handed to the system default browser or mail client with `shell.openExternal`.
 

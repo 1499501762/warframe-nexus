@@ -124,7 +124,7 @@ npm run build:pages
 npm run build:standalone
 ```
 
-`build:drops` 刷新官方掉落表索引，`build:kim` 从缓存的 browse.wf 对话图导出与官方本地化 TSV 重建紧凑的 KIM 对话数据表、写入内容版本并更新 `versions.json`，`build:palette` 从缓存的 browse.wf ExportFlavour 导出与官方本地化 TSV 重建调色盘数据表，`build:pages` 生成 `docs/` 静态站点，`build:standalone` 生成根目录的自包含 `test.html`。
+`build:drops` 刷新官方掉落表索引，`build:kim` 从缓存的 browse.wf 对话图导出与官方本地化 TSV 重建紧凑的 KIM 对话数据表、写入内容版本并更新 `versions.json`，`build:palette` 从缓存的 browse.wf ExportFlavour 导出与官方本地化 TSV 重建调色盘数据表，`build:pages` 生成 `docs/` 静态站点、打包并压缩 `app.js`、将生成的调色盘图标缩放并转换为 128px WebP、压缩生成的 CSS/JSON 输出并写入静态世界状态快照，`build:standalone` 生成根目录的自包含 `test.html`。
 
 如果 Pages 构建时官方 feed 不可用，构建脚本会复用仓库中已有的 `worldstate.json` 快照并继续。
 
@@ -141,6 +141,8 @@ npm run desktop:build   # 仅发布准备：生成 Windows x64 NSIS 安装包
 ```
 
 日常开发与测试以网页版为准：运行 `npm test`、`npm run build:pages` 和 `npm run build:standalone`，然后在浏览器中验证 `test.html` 或 `docs/`。日常不需要构建 Electron 测试安装包；仅在用户准备发布新版本时，才构建 Electron 版安装包用于发布。
+
+`desktop:pack` 和 `desktop:build` 会先执行 `desktop:prepare`，把构建好的站点复制到 `.cache/electron-docs`，并在打包前移除桌面端不需要的浏览器端产物，再以 `docs/` 路径放进 `app.asar`。精简副本不包含未使用的 JS 源模块、构建输入数据表、Web 清单和 Service Worker，但保留运行时数据与 OCR 资源。同一步还会生成 `warframe-worldstate-data` 的仅英文副本，从该副本移除 13 个非英语语言目录，不会修改仓库中的包或原始 `node_modules`。桌面包只保留 `zh-CN` 和 `en-US` 两个 Electron 语言包；`tesseract.js` 是开发依赖，因此其 npm 依赖树不会进入安装包，渲染端使用 `docs/assets/ocr/` 中预构建的 OCR 资源。`desktop:pack` 和 `desktop:build` 最后会运行 `desktop:verify` 检查产物中裁掉的条目确实不存在。`desktop:start` 仍使用本地 `docs/` 目录进行调试。
 
 Electron 版本通过本地 `wfnexus://app/` 协议加载随包附带的 `docs/` 站点。术语表、掉落表、浮印与图片、KIM 对话数据、调色盘数据、钢铁之路侵袭、仲裁时间表、静态世界状态快照和本地 OCR 资源都保存在安装包内。渲染进程的 HTTP(S) 请求会被拦截；`http`、`https` 和 `mailto` 外部链接会通过 `shell.openExternal` 交给系统默认浏览器或邮件客户端打开。
 

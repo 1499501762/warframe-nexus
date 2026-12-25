@@ -10,22 +10,25 @@ files:
   - electron/**
   - src/official.mjs
   - package.json
-  - docs/index.html
-  - docs/sw.js
-  - docs/manifest.json
-  - docs/assets/**
-  - docs/data/**
-  - docs/js/app.js
-  - docs/locales/**
-  - "!docs/data/arbitration-schedule.csv"
-  - "!docs/data/arbitration-node-meta.json"
-  - "!docs/data/arbitration-nodes.json"
-  - "!docs/data/build.json"
+  - from: .cache/electron-docs
+    to: docs
+    filter:
+      - '**/*'
+  - from: .cache/electron-node-modules/warframe-worldstate-data
+    to: node_modules/warframe-worldstate-data
+    filter:
+      - '**/*'
+  # The app always parses worldstate in English; the trimmed copy comes from
+  # scripts/build-electron-worldstate-data.mjs.
+  - '!node_modules/warframe-worldstate-data/**'
+
+# Chromium locale packs are pruned at package time; the UI ships its own
+# zh/en strings, so no other runtime locale packs are needed.
+electronLanguages:
+  - zh-CN
+  - en-US
 
 asar: true
-electronLanguages:
-  - en-US
-  - zh-CN
 compression: maximum
 
 publish:
