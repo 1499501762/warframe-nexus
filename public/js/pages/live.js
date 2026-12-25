@@ -39,9 +39,23 @@ import {
   markTodoTasksForModule,
   worldstateCompletionToken as completionToken,
 } from '../completion-sync.js';
+import {
+  clampModuleWidth,
+  gridSpanFromStyle,
+  moduleWidthOptions,
+  resizeWidthFromPointer,
+} from '../layout-width.js';
+import {
+  MAX_MODULE_HEIGHT,
+  MIN_MODULE_HEIGHT,
+  modulePageState,
+  modulePaginationActive,
+  resizeHeightFromPointer,
+} from '../layout-height.js';
 
 const LAYOUT_KEY = 'wf-nexus-worldstate-layout';
 const WIDTH_KEY = 'wf-nexus-worldstate-widths';
+const HEIGHT_KEY = 'wf-nexus-worldstate-heights';
 const ADAPTIVE_KEY = 'wf-nexus-worldstate-adaptive';
 const HIDDEN_KEY = 'wf-nexus-worldstate-hidden';
 const COMPLETED_KEY = WORLDSTATE_COMPLETED_KEY;
@@ -314,6 +328,40 @@ function loadLayoutWidths() {
 function saveLayoutWidths(widths) {
   try {
     localStorage.setItem(WIDTH_KEY, JSON.stringify(widths));
+  } catch {
+    // Storage may be unavailable (private mode / file:// restrictions).
+  }
+}
+
+function loadLayoutHeights() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(HEIGHT_KEY) || 'null');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      saveLayoutHeights({});
+      return {};
+    }
+    const heights = Object.fromEntries(
+      Object.entries(parsed)
+        .filter(([key, height]) => {
+          const module = MODULE_BY_KEY.get(key);
+          return module
+            && Number.isFinite(height)
+            && height >= MIN_MODULE_HEIGHT
+            && height <= MAX_MODULE_HEIGHT;
+        })
+        .map(([key, height]) => [key, Math.round(height)]),
+    );
+    saveLayoutHeights(heights);
+    return heights;
+  } catch {
+    saveLayoutHeights({});
+    return {};
+  }
+}
+
+function saveLayoutHeights(heights) {
+  try {
+    localStorage.setItem(HEIGHT_KEY, JSON.stringify(heights));
   } catch {
     // Storage may be unavailable (private mode / file:// restrictions).
   }
@@ -1563,6 +1611,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let masonryFrame = 0;
   const headingMetricCache = new Map();
   let widthOverrides = loadLayoutWidths();
+  let heightOverrides = loadLayoutHeights();
   let adaptiveLayout = loadAdaptiveLayout();
   let hiddenModules = loadHiddenModules();
   let completedModules = loadCompletedModules();
@@ -1575,6 +1624,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let dragPointerY = 0;
   let autoScrollFrame = 0;
   let pointerDragCleanup = null;
+  let resizeState = null;
   const AUTO_SCROLL_EDGE = 96;
   const AUTO_SCROLL_MAX = 8;
 
@@ -1727,6 +1777,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     layoutEditor.hidden = !editorOpen;
     layoutButton.setAttribute('aria-expanded', String(editorOpen));
     if (!editorOpen) {
+      endResize(false);
       endDrag(true);
       layoutButton.focus({ preventScroll: true });
     }
@@ -2093,7 +2144,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function beginDrag(event, key, node) {
-    if (!editorOpen || dragKey) {
+    if (!editorOpen || dragKey || resizeState) {
       event.preventDefault();
       return;
     }
@@ -2105,7 +2156,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function startPointerDrag(event, key, node) {
-    if (!editorOpen || dragKey || event.pointerType === 'mouse' || event.button !== 0) return;
+    if (!editorOpen || dragKey || resizeState || event.pointerType === 'mouse' || event.button !== 0) return;
     event.preventDefault();
     startDragState(key, node, event.clientX, event.clientY);
     const pointerId = event.pointerId;
@@ -2219,19 +2270,22 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function widthLabel(width) {
-    return i18n.t({
+    const preset = {
       4: 'layout.widthThird',
       6: 'layout.widthHalf',
       8: 'layout.widthTwoThirds',
       12: 'layout.widthFull',
-    }[width] || 'layout.widthAuto');
+    }[width];
+    return preset
+      ? i18n.t(preset)
+      : i18n.t('layout.widthColumns', { columns: width });
   }
 
   function renderLayoutEditor() {
     layoutList.replaceChildren(...layoutOrder.map((key, index) => {
       const module = MODULE_BY_KEY.get(key);
       const name = i18n.t(module.labelKey);
-      const widths = [4, 6, 8, 12].filter((width) => width >= module.min && width <= module.max);
+      const widths = moduleWidthOptions(module);
       const widthSelect = el('select', {
         class: 'layout-width__select',
         attrs: { 'aria-label': i18n.t('layout.widthFor', { name }) },
@@ -2353,11 +2407,11 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (!module || module.span !== 'flex') {
       return [spanToColumns(module?.span || 'third', columns)];
     }
-    if (window.matchMedia('(max-width: 900px)').matches) return [columns];
     const custom = widthOverrides[module.key];
     if (Number.isInteger(custom)) {
       return [Math.max(1, Math.min(columns, Math.round((columns * custom) / 12)))];
     }
+    if (window.matchMedia('(max-width: 900px)').matches) return [columns];
     const preferred = Math.max(1, Math.round((columns * module.preferred) / 12));
     const minimum = Math.max(1, Math.round((columns * module.min) / 12));
     const maximum = Math.max(preferred, Math.round((columns * (module.max ?? module.preferred)) / 12));
@@ -2371,6 +2425,473 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (!module || module.span !== 'flex') return candidates[0];
     if (Number.isInteger(widthOverrides[module.key])) return candidates[0];
     return Math.max(1, Math.min(columns, Math.round((columns * module.preferred) / 12)));
+  }
+
+  function bodyGridColumns() {
+    const computed = getComputedStyle(body);
+    return `${computed.gridTemplateColumns}`.split(' ').filter(Boolean).length || 12;
+  }
+
+  function currentModuleWidth(node, module, columns) {
+    const override = widthOverrides[module.key];
+    if (Number.isInteger(override)) return clampModuleWidth(override, module);
+    const span = gridSpanFromStyle(node.style.gridColumn);
+    if (Number.isInteger(span)) {
+      return clampModuleWidth(Math.round((span * 12) / columns), module);
+    }
+    return clampModuleWidth(module.preferred, module);
+  }
+
+  function layoutColumnPitch() {
+    const columns = bodyGridColumns();
+    const gap = Number.parseFloat(getComputedStyle(body).columnGap) || 0;
+    const width = body.getBoundingClientRect().width;
+    return { columns, pitch: (width + gap) / columns };
+  }
+
+  function moduleContentNode(node) {
+    return node?.querySelector(':scope > .module__content') || null;
+  }
+
+  function wrapModuleContents() {
+    for (const node of Object.values(currentModules || {})) {
+      if (!node || moduleContentNode(node)) continue;
+      const heading = node.querySelector(':scope > .section-heading');
+      const content = el('div', { class: 'module__content' });
+      for (const child of [...node.childNodes]) {
+        if (child === heading) continue;
+        content.append(child);
+      }
+      node.append(content);
+      content.addEventListener('scroll', () => {
+        updateModuleScrollFeedback(node);
+      }, { passive: true });
+    }
+  }
+
+  function applyModuleHeight(node, key) {
+    const height = heightOverrides[key];
+    if (Number.isInteger(height)) {
+      node.classList.add('has-custom-height');
+      node.style.height = `${height}px`;
+    } else {
+      node.classList.remove('has-custom-height');
+      node.style.height = '';
+    }
+  }
+
+  function applyModuleHeights() {
+    for (const [key, node] of Object.entries(currentModules || {})) {
+      if (node) applyModuleHeight(node, key);
+    }
+  }
+
+  function naturalModuleHeight(node) {
+    const previousHeight = node.style.height;
+    const hadHeight = node.classList.contains('has-custom-height');
+    const hadPager = node.classList.contains('is-paged');
+    node.classList.remove('has-custom-height', 'is-paged');
+    node.style.height = '';
+    const height = node.getBoundingClientRect().height;
+    if (hadHeight) {
+      node.classList.add('has-custom-height');
+      node.style.height = previousHeight;
+    }
+    if (hadPager) node.classList.add('is-paged');
+    return height;
+  }
+
+  function moduleLabel(node) {
+    const key = node?.dataset.moduleKey;
+    const module = key ? MODULE_BY_KEY.get(key) : null;
+    return module ? i18n.t(module.labelKey) : '';
+  }
+
+  function scrollModulePage(node, direction) {
+    const content = moduleContentNode(node);
+    if (!content) return;
+    const step = Math.max(1, content.clientHeight);
+    content.scrollBy({
+      top: direction * step,
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    });
+  }
+
+  function updateModulePagerStatus(node, pager = node.querySelector(':scope > .module-pager')) {
+    const content = moduleContentNode(node);
+    if (!content || !pager) return;
+    const state = modulePageState({
+      scrollTop: content.scrollTop,
+      clientHeight: content.clientHeight,
+      scrollHeight: content.scrollHeight,
+    });
+    const previous = pager.querySelector('.module-pager__button--previous');
+    const next = pager.querySelector('.module-pager__button--next');
+    const status = pager.querySelector('.module-pager__status');
+    if (status) status.textContent = `${state.page} / ${state.pages}`;
+    if (previous) previous.disabled = state.page <= 1;
+    if (next) next.disabled = state.page >= state.pages;
+    pager.dataset.page = String(state.page);
+    pager.dataset.pages = String(state.pages);
+  }
+
+  function ensureModuleScrollbar(node) {
+    let scrollbar = node.querySelector(':scope > .module-scrollbar');
+    if (scrollbar) return scrollbar;
+    const thumb = el('div', { class: 'module-scrollbar__thumb' });
+    scrollbar = el('div', {
+      class: 'module-scrollbar',
+      attrs: { 'aria-hidden': 'true' },
+    }, thumb);
+    scrollbar.addEventListener(
+      'pointerdown',
+      (event) => startModuleScrollbarDrag(event, node, scrollbar),
+    );
+    scrollbar.addEventListener('dragstart', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    node.append(scrollbar);
+    return scrollbar;
+  }
+
+  function updateModuleScrollbarThumb(
+    node,
+    scrollbar = node.querySelector(':scope > .module-scrollbar'),
+  ) {
+    if (!scrollbar) return;
+    const content = moduleContentNode(node);
+    const thumb = scrollbar.querySelector('.module-scrollbar__thumb');
+    if (!content || !thumb) return;
+    const trackHeight = scrollbar.clientHeight;
+    const scrollHeight = content.scrollHeight;
+    const clientHeight = content.clientHeight;
+    if (trackHeight <= 0 || scrollHeight <= 0) return;
+    const thumbHeight = Math.max(
+      24,
+      Math.min(trackHeight, Math.round(trackHeight * (clientHeight / scrollHeight))),
+    );
+    thumb.style.height = `${thumbHeight}px`;
+    const travel = Math.max(1, trackHeight - thumbHeight);
+    const maxScroll = Math.max(0, scrollHeight - clientHeight);
+    const offset = maxScroll > 0
+      ? Math.min(travel, (content.scrollTop / maxScroll) * travel)
+      : 0;
+    thumb.style.transform = `translateY(${offset}px)`;
+  }
+
+  function updateModuleScrollbar(node) {
+    if (!node?.isConnected) return;
+    const content = moduleContentNode(node);
+    const scrollbar = node.querySelector(':scope > .module-scrollbar');
+    if (!node.classList.contains('has-custom-height') || !content) {
+      node.classList.remove('has-overflow');
+      scrollbar?.remove();
+      return;
+    }
+    const hasOverflow = content.scrollHeight > content.clientHeight + 1;
+    node.classList.toggle('has-overflow', hasOverflow);
+    if (!hasOverflow) return;
+    const track = ensureModuleScrollbar(node);
+    track.style.top = `${content.offsetTop}px`;
+    track.style.height = `${content.clientHeight}px`;
+    updateModuleScrollbarThumb(node, track);
+  }
+
+  function updateModuleScrollFeedback(node) {
+    updateModuleScrollbarThumb(node);
+    if (node.classList.contains('is-paged')) updateModulePagerStatus(node);
+  }
+
+  function startModuleScrollbarDrag(event, node, scrollbar) {
+    const content = moduleContentNode(node);
+    const thumb = scrollbar.querySelector('.module-scrollbar__thumb');
+    if (!content || !thumb) return;
+    if (event.isPrimary === false) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const pointerId = event.pointerId;
+    const thumbRect = thumb.getBoundingClientRect();
+    const trackRect = scrollbar.getBoundingClientRect();
+    const maxScroll = Math.max(0, content.scrollHeight - content.clientHeight);
+    const trackTravel = Math.max(1, trackRect.height - thumbRect.height);
+    if (!thumb.contains(event.target)) {
+      const targetTop = event.clientY - trackRect.top - thumbRect.height / 2;
+      const ratio = Math.min(1, Math.max(0, targetTop / trackTravel));
+      content.scrollTop = ratio * maxScroll;
+      return;
+    }
+    const startY = event.clientY;
+    const startScrollTop = content.scrollTop;
+    scrollbar.classList.add('is-dragging');
+    try {
+      thumb.setPointerCapture?.(pointerId);
+    } catch {
+      // Synthetic pointer events and older engines may not support capture.
+    }
+    const move = (moveEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      moveEvent.preventDefault();
+      const delta = (moveEvent.clientY - startY) * (maxScroll / trackTravel);
+      content.scrollTop = startScrollTop + delta;
+    };
+    const cleanup = () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', finish);
+      document.removeEventListener('pointercancel', finish);
+      scrollbar.classList.remove('is-dragging');
+      try {
+        thumb.releasePointerCapture?.(pointerId);
+      } catch {
+        // Ignore engines without pointer capture.
+      }
+    };
+    const finish = (finishEvent) => {
+      if (finishEvent.pointerId !== pointerId) return;
+      cleanup();
+    };
+    document.addEventListener('pointermove', move, { passive: false });
+    document.addEventListener('pointerup', finish);
+    document.addEventListener('pointercancel', finish);
+  }
+
+  function createModulePager(node) {
+    const name = moduleLabel(node);
+    const pager = el('div', {
+      class: 'module-pager',
+      attrs: {
+        role: 'group',
+        'aria-label': name
+          ? i18n.t('layout.pagerGroupFor', { name })
+          : i18n.t('layout.pagerGroup'),
+      },
+    });
+    const previous = el('button', {
+      type: 'button',
+      class: 'module-pager__button module-pager__button--previous',
+      attrs: { 'aria-label': i18n.t('layout.pagerPrevious') },
+      text: '▲',
+    });
+    const next = el('button', {
+      type: 'button',
+      class: 'module-pager__button module-pager__button--next',
+      attrs: { 'aria-label': i18n.t('layout.pagerNext') },
+      text: '▼',
+    });
+    const status = el('span', { class: 'module-pager__status' });
+    previous.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      scrollModulePage(node, -1);
+    });
+    next.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      scrollModulePage(node, 1);
+    });
+    pager.addEventListener('pointerdown', (event) => event.stopPropagation());
+    pager.addEventListener('dragstart', (event) => event.preventDefault());
+    pager.append(previous, status, next);
+    node.append(pager);
+    return pager;
+  }
+
+  function updateModulePager(node) {
+    if (!node?.isConnected) return;
+    const content = moduleContentNode(node);
+    const pager = node.querySelector(':scope > .module-pager');
+    if (
+      !node.classList.contains('has-custom-height')
+      || !content
+      || !modulePaginationActive(content.scrollHeight, node.getBoundingClientRect().height)
+    ) {
+      node.classList.remove('is-paged');
+      pager?.remove();
+    } else {
+      node.classList.add('is-paged');
+      updateModulePagerStatus(node, pager || createModulePager(node));
+    }
+    updateModuleScrollbar(node);
+  }
+
+  function syncAllModuleOverflow() {
+    for (const node of Object.values(currentModules || {})) {
+      if (node) updateModulePager(node);
+    }
+  }
+
+  function createResizeHandle(key, node, edge) {
+    const handle = el('span', {
+      class: `module-resize-handle module-resize-handle--${edge}`,
+      attrs: { 'aria-hidden': 'true' },
+    });
+    handle.addEventListener('pointerdown', (event) => startModuleResize(event, key, node, handle, edge));
+    return handle;
+  }
+
+  function startModuleResize(event, key, node, handle, edge) {
+    if (!editorOpen || dragKey || resizeState) return;
+    if (event.isPrimary === false) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const module = MODULE_BY_KEY.get(key);
+    if (!module) return;
+    const pointerType = event.pointerType || 'mouse';
+    let mode = edge === 'right'
+      ? 'width'
+      : edge === 'bottom'
+        ? (pointerType === 'mouse' ? 'height' : 'auto')
+        : null;
+    if (!mode) return;
+    if (mode === 'width' && module.span !== 'flex') return;
+    if (mode === 'auto' && module.span !== 'flex') mode = 'height';
+    event.preventDefault();
+    event.stopPropagation();
+    const { columns, pitch } = layoutColumnPitch();
+    if (mode !== 'height' && (!Number.isFinite(pitch) || pitch <= 0)) {
+      if (mode === 'auto') mode = 'height';
+      else return;
+    }
+    const startWidth = currentModuleWidth(node, module, columns);
+    const defaultHeight = naturalModuleHeight(node);
+    const startHeight = Number.isInteger(heightOverrides[key])
+      ? heightOverrides[key]
+      : defaultHeight;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const pointerId = event.pointerId;
+    const originalWidthOverride = widthOverrides[key];
+    const originalHeightOverride = heightOverrides[key];
+    const state = {
+      key,
+      node,
+      handle,
+      pointerId,
+      module,
+      mode,
+      originalWidthOverride,
+      originalHeightOverride,
+      cleanup: null,
+    };
+    resizeState = state;
+    node.classList.add('is-resizing');
+    body.classList.add('is-resizing');
+    if (mode !== 'auto') {
+      body.classList.add(`is-resizing--${mode}`);
+    }
+    node.draggable = false;
+    try {
+      handle.setPointerCapture?.(pointerId);
+    } catch {
+      // Synthetic pointer events and older engines may not have capture.
+    }
+
+    const updateSelect = (width) => {
+      const select = layoutList.querySelector(`[data-layout-key="${key}"] .layout-width__select`);
+      if (!select) return;
+      select.value = Number.isInteger(width) ? String(width) : 'auto';
+    };
+    const applyWidth = (width) => {
+      if (width === startWidth && originalWidthOverride === undefined) delete widthOverrides[key];
+      else widthOverrides[key] = width;
+      updateSelect(widthOverrides[key]);
+    };
+    const applyHeight = (result) => {
+      if (result.auto) delete heightOverrides[key];
+      else heightOverrides[key] = result.height;
+      applyModuleHeight(node, key);
+    };
+    const move = (moveEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      moveEvent.preventDefault();
+      const deltaX = moveEvent.clientX - startX;
+      const deltaY = moveEvent.clientY - startY;
+      if (state.mode === 'auto') {
+        if (Math.max(Math.abs(deltaX), Math.abs(deltaY)) < 6) return;
+        state.mode = Math.abs(deltaX) > Math.abs(deltaY) ? 'width' : 'height';
+        body.classList.remove('is-resizing--width', 'is-resizing--height');
+        body.classList.add(`is-resizing--${state.mode}`);
+      }
+      if (state.mode === 'width') {
+        const width = resizeWidthFromPointer({
+          startWidth,
+          deltaX,
+          columnPitch: pitch,
+          module,
+          columns,
+        });
+        applyWidth(width);
+      } else if (state.mode === 'height') {
+        applyHeight(resizeHeightFromPointer({
+          startHeight,
+          deltaY,
+          defaultHeight,
+        }));
+      }
+      scheduleMasonry();
+    };
+    const onKeyDown = (keyEvent) => {
+      if (keyEvent.key !== 'Escape') return;
+      keyEvent.preventDefault();
+      endResize(false);
+    };
+    const onPointerUp = (upEvent) => {
+      if (upEvent.pointerId !== pointerId) return;
+      endResize(true);
+    };
+    const onPointerCancel = (cancelEvent) => {
+      if (cancelEvent.pointerId !== pointerId) return;
+      endResize(false);
+    };
+    state.cleanup = () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', onPointerUp);
+      document.removeEventListener('pointercancel', onPointerCancel);
+      document.removeEventListener('keydown', onKeyDown);
+      try {
+        handle.releasePointerCapture?.(pointerId);
+      } catch {
+        // Ignore engines without pointer capture.
+      }
+    };
+    document.addEventListener('pointermove', move, { passive: false });
+    document.addEventListener('pointerup', onPointerUp);
+    document.addEventListener('pointercancel', onPointerCancel);
+    document.addEventListener('keydown', onKeyDown);
+  }
+
+  function endResize(commit = true) {
+    if (!resizeState) return;
+    const state = resizeState;
+    resizeState = null;
+    const { key, node } = state;
+    state.cleanup?.();
+    node.classList.remove('is-resizing');
+    body.classList.remove('is-resizing', 'is-resizing--width', 'is-resizing--height');
+    if (node.isConnected) node.draggable = Boolean(editorOpen);
+    const widthChanged = widthOverrides[key] !== state.originalWidthOverride;
+    const heightChanged = heightOverrides[key] !== state.originalHeightOverride;
+    if (!commit) {
+      if (state.originalWidthOverride === undefined) delete widthOverrides[key];
+      else widthOverrides[key] = state.originalWidthOverride;
+      if (state.originalHeightOverride === undefined) delete heightOverrides[key];
+      else heightOverrides[key] = state.originalHeightOverride;
+      applyModuleHeight(node, key);
+      scheduleMasonry();
+      const select = layoutList.querySelector(`[data-layout-key="${key}"] .layout-width__select`);
+      if (select) select.value = Number.isInteger(widthOverrides[key]) ? String(widthOverrides[key]) : 'auto';
+      return;
+    }
+    if (widthChanged) {
+      saveLayoutWidths(widthOverrides);
+    }
+    if (heightChanged) {
+      saveLayoutHeights(heightOverrides);
+    }
+    if (widthChanged || heightChanged) {
+      announceSaved();
+      if (widthChanged) renderLayoutEditor();
+    }
   }
 
   function applyStandardLayout() {
@@ -2398,6 +2919,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       masonryFrame = 0;
       if (adaptiveLayout) applyMasonry();
       else applyStandardLayout();
+      syncAllModuleOverflow();
     });
   }
 
@@ -2495,9 +3017,10 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         node.draggable = false;
         node.classList.remove('module--editing', 'is-dragging');
         handle?.remove();
+        node.querySelectorAll(':scope > .module-resize-handle').forEach((resizeHandle) => resizeHandle.remove());
         continue;
       }
-      node.draggable = true;
+      node.draggable = !resizeState || resizeState.key !== key;
       node.classList.add('module--editing');
       if (node.dataset.dragBound !== '1') {
         node.addEventListener('dragstart', (event) => beginDrag(event, key, node));
@@ -2526,6 +3049,11 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         );
         node.prepend(nextHandle);
       }
+      for (const edge of ['right', 'bottom']) {
+        if (!node.querySelector(`:scope > .module-resize-handle--${edge}`)) {
+          node.append(createResizeHandle(key, node, edge));
+        }
+      }
     }
   }
 
@@ -2544,23 +3072,27 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
     body.classList.toggle('is-fixed', !adaptiveLayout);
     syncModuleEditing();
+    applyModuleHeights();
     if (!body.isConnected) {
       scheduleMasonry();
       return;
     }
     if (adaptiveLayout) applyMasonry();
     else applyStandardLayout();
+    syncAllModuleOverflow();
   }
 
   resetLayoutButton.addEventListener('click', () => {
     const restored = Object.keys(completedModules);
     layoutOrder = [...DEFAULT_LAYOUT];
     widthOverrides = {};
+    heightOverrides = {};
     adaptiveLayout = true;
     hiddenModules.clear();
     completedModules = {};
     saveLayoutOrder(layoutOrder);
     saveLayoutWidths(widthOverrides);
+    saveLayoutHeights(heightOverrides);
     saveAdaptiveLayout(adaptiveLayout);
     saveHiddenModules(hiddenModules);
     saveCompletedModules(completedModules);
@@ -2675,10 +3207,12 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       fissuresStorm: renderFissureModule(currentModel, i18n, loc, 'fissuresStorm', 'storm', 'section.fissuresStorm'),
     };
     attachModuleActions();
+    wrapModuleContents();
   }
 
   function renderBody({ preserveScroll = false } = {}) {
     const scrollY = preserveScroll && body.isConnected ? window.scrollY : null;
+    endResize(false);
     body.replaceChildren();
     currentModules = null;
     currentWarning = null;
@@ -2759,6 +3293,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     setLoading,
     _cleanup() {
       weaponStoresAlive = false;
+      endResize(false);
       endDrag(false);
       document.removeEventListener('dragover', onDocumentDragOver);
       window.removeEventListener('resize', onResize);

@@ -1,0 +1,56 @@
+export const MIN_MODULE_HEIGHT = 96;
+export const MAX_MODULE_HEIGHT = 12000;
+export const MODULE_HEIGHT_SNAP = 12;
+
+export function clampModuleHeight(value, {
+  min = MIN_MODULE_HEIGHT,
+  max = MAX_MODULE_HEIGHT,
+} = {}) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return min;
+  return Math.max(min, Math.min(max, Math.round(number)));
+}
+
+export function resizeHeightFromPointer({
+  startHeight,
+  deltaY,
+  defaultHeight,
+  min = MIN_MODULE_HEIGHT,
+  max = MAX_MODULE_HEIGHT,
+  snap = MODULE_HEIGHT_SNAP,
+}) {
+  const start = clampModuleHeight(startHeight, { min, max });
+  const delta = Number(deltaY);
+  if (!Number.isFinite(delta)) return { height: start, auto: false };
+  const target = start + delta;
+  if (
+    Number.isFinite(defaultHeight)
+    && defaultHeight > 0
+    && Math.abs(target - defaultHeight) <= snap
+  ) {
+    return { height: Math.round(defaultHeight), auto: true };
+  }
+  return { height: clampModuleHeight(target, { min, max }), auto: false };
+}
+
+export function modulePaginationActive(contentHeight, moduleHeight) {
+  const content = Number(contentHeight);
+  const current = Number(moduleHeight);
+  return Number.isFinite(content)
+    && Number.isFinite(current)
+    && current > 0
+    && content >= current * 2;
+}
+
+export function modulePageState({
+  scrollTop,
+  clientHeight,
+  scrollHeight,
+}) {
+  const height = Math.max(1, Number(clientHeight) || 0);
+  const total = Math.max(1, Number(scrollHeight) || 0);
+  const top = Number.isFinite(Number(scrollTop)) ? Number(scrollTop) : 0;
+  const pages = Math.max(1, Math.ceil(total / height));
+  const page = Math.max(1, Math.min(pages, Math.floor((top + height * 0.5) / height) + 1));
+  return { page, pages };
+}
