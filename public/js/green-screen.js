@@ -1,4 +1,5 @@
 export const GREEN_SCREEN_CONFIG_KEY = 'wf-nexus-green-screen';
+export const GREEN_SCREEN_MODE_KEY = 'wf-nexus-green-screen-mode';
 export const GREEN_SCREEN_CLASS = 'green-screen';
 export const DEFAULT_GREEN_SCREEN_CONFIG = Object.freeze({
   onlySelected: false,
@@ -47,6 +48,22 @@ let active = false;
 const listeners = new Set();
 let shortcutInstalled = false;
 
+function storedGreenScreenMode() {
+  try {
+    return localStorage.getItem(GREEN_SCREEN_MODE_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+function rememberGreenScreenMode(value) {
+  try {
+    localStorage.setItem(GREEN_SCREEN_MODE_KEY, value ? 'on' : 'off');
+  } catch {
+    // Storage may be unavailable (private mode / file:// restrictions).
+  }
+}
+
 export function isGreenScreenActive() {
   return active;
 }
@@ -61,6 +78,7 @@ export function setGreenScreenActive(next) {
   const normalized = Boolean(next);
   if (normalized === active) return active;
   active = normalized;
+  rememberGreenScreenMode(active);
   if (typeof document !== 'undefined') {
     document.documentElement.classList.toggle(GREEN_SCREEN_CLASS, active);
   }
@@ -69,7 +87,7 @@ export function setGreenScreenActive(next) {
 }
 
 export function initGreenScreenMode(search = window.location.search) {
-  if (isGreenScreenQuery(search)) setGreenScreenActive(true);
+  if (isGreenScreenQuery(search) || storedGreenScreenMode()) setGreenScreenActive(true);
   if (!shortcutInstalled && typeof window !== 'undefined') {
     shortcutInstalled = true;
     window.addEventListener('keydown', (event) => {

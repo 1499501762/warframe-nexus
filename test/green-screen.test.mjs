@@ -3,9 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   DEFAULT_GREEN_SCREEN_CONFIG,
+  GREEN_SCREEN_MODE_KEY,
   greenScreenModuleAllowed,
+  initGreenScreenMode,
+  isGreenScreenActive,
   isGreenScreenQuery,
   normalizeGreenScreenConfig,
+  setGreenScreenActive,
 } from '../public/js/green-screen.js';
 
 const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
@@ -34,6 +38,8 @@ test('green-screen module selection is validated and deduplicated', () => {
 
 test('the pre-paint boot script enters green mode before applying custom colors', () => {
   assert.ok(indexHtml.includes("get('bg')"));
+  assert.ok(indexHtml.includes(`'${GREEN_SCREEN_MODE_KEY}'`));
+  assert.ok(indexHtml.includes(`localStorage.getItem('${GREEN_SCREEN_MODE_KEY}') === 'on'`));
   assert.ok(indexHtml.includes("classList.add('green-screen')"));
   assert.ok(indexHtml.includes('if (!greenScreenRequested)'));
 });
@@ -44,4 +50,48 @@ test('module selection only filters while green-screen mode is active', () => {
   assert.equal(greenScreenModuleAllowed('cycles', true, selected), false);
   assert.equal(greenScreenModuleAllowed('cycles', false, selected), true);
   assert.equal(greenScreenModuleAllowed('cycles', true, { onlySelected: false, modules: [] }), true);
+});
+
+test('green-screen mode restores and remembers its on/off state', () => {
+  const storage = new Map();
+  const previous = {
+    localStorage: globalThis.localStorage,
+    document: globalThis.document,
+    window: globalThis.window,
+  };
+  globalThis.localStorage = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  globalThis.document = {
+    documentElement: {
+      classList: {
+        toggle() {},
+      },
+    },
+    querySelector: () => null,
+  };
+  globalThis.window = {
+    location: { search: '' },
+    addEventListener() {},
+  };
+  try {
+    setGreenScreenActive(false);
+    assert.equal(isGreenScreenActive(), false);
+    setGreenScreenActive(true);
+    assert.equal(storage.get(GREEN_SCREEN_MODE_KEY), 'on');
+    setGreenScreenActive(false);
+    assert.equal(storage.get(GREEN_SCREEN_MODE_KEY), 'off');
+
+    storage.set(GREEN_SCREEN_MODE_KEY, 'on');
+    assert.equal(initGreenScreenMode(''), true);
+    assert.equal(isGreenScreenActive(), true);
+    assert.equal(storage.get(GREEN_SCREEN_MODE_KEY), 'on');
+  } finally {
+    setGreenScreenActive(false);
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  }
 });

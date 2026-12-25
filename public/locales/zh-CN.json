@@ -51,7 +51,7 @@
   "greenScreen.options": "绿幕选项",
   "greenScreen.close": "关闭绿幕设置",
   "greenScreen.settingsTitle": "绿幕显示",
-  "greenScreen.settingsDescription": "选择 OBS 中保留显示的模块。绿幕模式会隐藏页头、导航、页脚和按钮；按 Esc 退出。在网址后添加“?bg=green”可直接以该模式打开。",
+  "greenScreen.settingsDescription": "选择 OBS 中保留显示的模块。绿幕模式会隐藏页头、导航、页脚和按钮；按 Esc 退出。绿幕模式和模块选择会保存在此浏览器中。在网址后添加“?bg=green”可直接以该模式打开。",
   "greenScreen.onlySelected": "只显示选中的模块",
   "greenScreen.hiddenNote": "在布局中隐藏的模块仍不会显示。",
   "greenScreen.modules": "模块",

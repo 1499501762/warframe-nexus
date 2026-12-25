@@ -19,6 +19,11 @@
       try {
         greenScreenRequested = (new URLSearchParams(window.location.search).get('bg') || '').toLowerCase() === 'green';
       } catch (error) {}
+      if (!greenScreenRequested) {
+        try {
+          greenScreenRequested = localStorage.getItem('wf-nexus-green-screen-mode') === 'on';
+        } catch (error) {}
+      }
       if (greenScreenRequested) document.documentElement.classList.add('green-screen');
       if (!greenScreenRequested) {
         var storedColors = JSON.parse(localStorage.getItem('wf-nexus-custom-colors') || '{}');
