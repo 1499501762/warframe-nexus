@@ -30,9 +30,17 @@ import {
   fetchRivenTradeData,
   isCompanionTradeWeapon,
   RIVEN_TRADE_TYPE_KEYS,
-  RIVEN_TRADE_WEAPON_ZH,
   RIVEN_TRADE_URL,
+  RIVEN_TRADE_WEAPON_ZH,
 } from '../riven-trade.js';
+import {
+  DEFAULT_TRADE_SORT,
+  nextTradeSortValue,
+  sortTradeRows,
+  TRADE_SORT_COLUMN_LABELS,
+  TRADE_SORT_OPTIONS,
+  tradeSortOption,
+} from '../riven-trade-sort.js';
 
 const NORMAL_ORDER = [
   'WeaponDamageAmountMod', 'WeaponMeleeDamageMod',
@@ -742,14 +750,12 @@ export function createRivenPage({ i18n }) {
     el('option', { value: 'yes', text: i18n.t('riven.trade.rerolledYes') }),
   );
   const tradeSort = el('select', { id: 'riven-trade-sort', class: 'riven-select' },
-    el('option', { value: 'name', text: i18n.t('riven.trade.sortName') }),
-    el('option', { value: 'popular', text: i18n.t('riven.trade.sortPopular') }),
-    el('option', { value: 'popularAsc', text: i18n.t('riven.trade.sortPopularAsc') }),
-    el('option', { value: 'average', text: i18n.t('riven.trade.sortAverage') }),
-    el('option', { value: 'averageAsc', text: i18n.t('riven.trade.sortAverageAsc') }),
-    el('option', { value: 'median', text: i18n.t('riven.trade.sortMedian') }),
-    el('option', { value: 'medianAsc', text: i18n.t('riven.trade.sortMedianAsc') }),
+    ...TRADE_SORT_OPTIONS.map((option) => el('option', {
+      value: option.value,
+      text: i18n.t(option.labelKey),
+    })),
   );
+  tradeSort.value = DEFAULT_TRADE_SORT;
   const tradeStatus = el('p', {
     class: 'riven-trade__status',
     attrs: { role: 'status', 'aria-live': 'polite' },
@@ -827,9 +833,13 @@ export function createRivenPage({ i18n }) {
     query: '',
     type: 'all',
     rerolled: 'all',
-    sort: 'name',
+    sort: DEFAULT_TRADE_SORT,
   };
   const tradeNameCollator = new Intl.Collator('en', {
+    numeric: true,
+    sensitivity: 'base',
+  });
+  const tradeTypeCollator = new Intl.Collator(i18n.locale, {
     numeric: true,
     sensitivity: 'base',
   });
@@ -857,25 +867,62 @@ export function createRivenPage({ i18n }) {
       ].join(' ').toLocaleLowerCase(i18n.locale);
       return haystack.includes(query);
     });
-    filtered.sort((left, right) => {
-      if (tradeFilters.sort === 'name') {
-        const byName = tradeNameCollator.compare(tradeWeaponSortName(left), tradeWeaponSortName(right));
-        if (byName !== 0) return byName;
-        return Number(left.rerolled) - Number(right.rerolled);
-      }
-      if (tradeFilters.sort === 'popularAsc') return left.pop - right.pop || left.avg - right.avg;
-      if (tradeFilters.sort === 'averageAsc') return left.avg - right.avg || left.pop - right.pop;
-      if (tradeFilters.sort === 'medianAsc') return left.median - right.median || left.pop - right.pop;
-      if (tradeFilters.sort === 'average') return right.avg - left.avg || right.pop - left.pop;
-      if (tradeFilters.sort === 'median') return right.median - left.median || right.pop - left.pop;
-      return right.pop - left.pop || right.avg - left.avg;
+    return sortTradeRows(filtered, tradeFilters.sort, {
+      compareNames: (left, right) => tradeNameCollator.compare(
+        tradeWeaponSortName(left),
+        tradeWeaponSortName(right),
+      ),
+      compareTypes: (left, right) => tradeTypeCollator.compare(
+        tradeTypeLabel(i18n, left.itemType),
+        tradeTypeLabel(i18n, right.itemType),
+      ),
     });
-    return filtered;
+  }
+
+  function tradeSortHeader(column, numeric = false) {
+    const label = i18n.t(TRADE_SORT_COLUMN_LABELS[column]);
+    const currentSort = tradeSortOption(tradeFilters.sort);
+    const active = currentSort.column === column;
+    const direction = active ? currentSort.direction : null;
+    const button = el('button', {
+      type: 'button',
+      class: 'riven-trade__sort-button',
+      dataset: { sortColumn: column },
+      attrs: {
+        'aria-label': i18n.t('riven.trade.sortByColumn', { column: label }),
+      },
+    },
+      el('span', { text: label }),
+      el('span', {
+        class: 'riven-trade__sort-indicator',
+        attrs: { 'aria-hidden': 'true' },
+        text: direction === 'asc' ? '▲' : direction === 'desc' ? '▼' : '↕',
+      }),
+    );
+    button.addEventListener('click', () => {
+      const next = nextTradeSortValue(tradeFilters.sort, column);
+      tradeFilters.sort = next;
+      tradeSort.value = next;
+      tradeVisibleCount = 100;
+      renderTradeTable();
+      tradeTableHost.querySelector(`[data-sort-column="${column}"]`)?.focus({ preventScroll: true });
+    });
+    return el('th', {
+      scope: 'col',
+      class: numeric ? 'riven-table__num' : '',
+      attrs: {
+        'aria-sort': active
+          ? (direction === 'asc' ? 'ascending' : 'descending')
+          : 'none',
+      },
+    }, button);
   }
 
   function renderTradeTable() {
     const allRows = tradeFilteredRows();
     const rows = allRows.slice(0, tradeVisibleCount);
+    const previousTableWrap = tradeTableHost.querySelector('.riven-trade__table-wrap');
+    const previousScrollLeft = previousTableWrap ? previousTableWrap.scrollLeft : 0;
     const count = el('p', {
       class: 'riven-trade__count',
       attrs: { role: 'status' },
@@ -975,14 +1022,14 @@ export function createRivenPage({ i18n }) {
       ),
       el('thead', {},
         el('tr', {},
-          el('th', { scope: 'col', text: i18n.t('riven.trade.weapon') }),
-          el('th', { scope: 'col', text: i18n.t('riven.trade.category') }),
-          el('th', { scope: 'col', text: i18n.t('riven.trade.state') }),
-          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.samples') }),
-          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.average') }),
-          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.median') }),
-          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.min') }),
-          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.max') }),
+          tradeSortHeader('name'),
+          tradeSortHeader('type'),
+          tradeSortHeader('state'),
+          tradeSortHeader('heat', true),
+          tradeSortHeader('average', true),
+          tradeSortHeader('median', true),
+          tradeSortHeader('min', true),
+          tradeSortHeader('max', true),
         ),
       ),
       body,
@@ -1009,6 +1056,8 @@ export function createRivenPage({ i18n }) {
       }, table),
       ...(more ? [more] : []),
     );
+    const nextTableWrap = tradeTableHost.querySelector('.riven-trade__table-wrap');
+    if (nextTableWrap && previousScrollLeft) nextTableWrap.scrollLeft = previousScrollLeft;
   }
 
   function renderTradeState() {
