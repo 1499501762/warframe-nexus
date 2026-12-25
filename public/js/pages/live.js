@@ -17,6 +17,7 @@ import {
   WEAPON_NAME_ZH,
   WEAPON_STORES,
   fetchRemoteWeaponStores,
+  formatWeaponStoreBonus,
   nextWeaponStoreReset,
 } from '../weapon-stores.js';
 import { computeBountyJobs, HEX_ALLY_AGENTS } from '../bounty-seed.js';
@@ -823,7 +824,7 @@ function renderWeaponStore(storeKey, i18n, loc, remoteStores = null) {
           }),
           el('span', { class: 'weapon-store-item__element-text', text: element }),
         ),
-        el('span', { class: 'weapon-store-item__percent', text: `${offer.bonus}%` }),
+        el('span', { class: 'weapon-store-item__percent', text: formatWeaponStoreBonus(offer.bonus) }),
       ),
     );
   });

@@ -9,6 +9,7 @@ import {
   WEAPON_NAME_ZH,
   WEAPON_STORES,
   WEAPON_STORE_ROTATION_MS,
+  formatWeaponStoreBonus,
   nextWeaponStoreReset,
 } from '../public/js/weapon-stores.js';
 
@@ -57,6 +58,13 @@ test('colored element icons are bundled for all weapon-store bonuses', () => {
     assert.ok(fs.existsSync(target), file);
     assert.equal(fs.readFileSync(target).subarray(1, 4).toString('ascii'), 'PNG', file);
   }
+});
+
+test('weapon store bonuses always show one decimal place', () => {
+  assert.equal(formatWeaponStoreBonus(31), '31.0%');
+  assert.equal(formatWeaponStoreBonus(31.9), '31.9%');
+  assert.equal(formatWeaponStoreBonus('25'), '25.0%');
+  assert.equal(formatWeaponStoreBonus(Number.NaN), '—');
 });
 
 test('weapon store resets are derived locally from the four-day UTC epochs', () => {

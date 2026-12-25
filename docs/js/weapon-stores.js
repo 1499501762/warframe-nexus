@@ -85,6 +85,11 @@ export function nextWeaponStoreReset(storeKey, now = Date.now()) {
   return new Date(next);
 }
 
+export function formatWeaponStoreBonus(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? `${number.toFixed(1)}%` : '—';
+}
+
 function validOffers(offers) {
   return Array.isArray(offers) && offers.length > 0 && offers.every((offer) => (
     typeof offer?.en === 'string'
