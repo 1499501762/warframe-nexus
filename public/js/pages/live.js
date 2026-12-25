@@ -39,6 +39,14 @@ import {
   markTodoTasksForModule,
   worldstateCompletionToken as completionToken,
 } from '../completion-sync.js';
+import {
+  GREEN_SCREEN_CONFIG_KEY,
+  greenScreenModuleAllowed,
+  isGreenScreenActive,
+  normalizeGreenScreenConfig,
+  setGreenScreenActive,
+  subscribeGreenScreen,
+} from '../green-screen.js';
 
 const LAYOUT_KEY = 'wf-nexus-worldstate-layout';
 const WIDTH_KEY = 'wf-nexus-worldstate-widths';
@@ -330,6 +338,26 @@ function loadAdaptiveLayout() {
 function saveAdaptiveLayout(enabled) {
   try {
     localStorage.setItem(ADAPTIVE_KEY, enabled ? 'on' : 'off');
+  } catch {
+    // Storage may be unavailable (private mode / file:// restrictions).
+  }
+}
+
+function loadGreenScreenConfig() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(GREEN_SCREEN_CONFIG_KEY) || 'null');
+    return normalizeGreenScreenConfig(parsed, [...MODULE_BY_KEY.keys()]);
+  } catch {
+    return normalizeGreenScreenConfig(null, [...MODULE_BY_KEY.keys()]);
+  }
+}
+
+function saveGreenScreenConfig(config) {
+  try {
+    localStorage.setItem(
+      GREEN_SCREEN_CONFIG_KEY,
+      JSON.stringify(normalizeGreenScreenConfig(config, [...MODULE_BY_KEY.keys()])),
+    );
   } catch {
     // Storage may be unavailable (private mode / file:// restrictions).
   }
@@ -1566,6 +1594,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let adaptiveLayout = loadAdaptiveLayout();
   let hiddenModules = loadHiddenModules();
   let completedModules = loadCompletedModules();
+  let greenScreenConfig = loadGreenScreenConfig();
+  let greenScreenDialog = null;
   let completedTimer = 0;
   let editorOpen = false;
   let dragKey = null;
@@ -1591,6 +1621,21 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     type: 'button',
     attrs: { 'aria-expanded': 'false', 'aria-controls': 'layout-editor' },
   }, icon('layout', 'icon'), layoutLabel);
+  const greenScreenButton = el('button', {
+    class: 'button button--ghost',
+    type: 'button',
+    text: i18n.t('greenScreen.enter'),
+  });
+  const greenScreenOptionsButton = el('button', {
+    class: 'button button--ghost',
+    type: 'button',
+    text: i18n.t('greenScreen.options'),
+    attrs: {
+      'aria-haspopup': 'dialog',
+      'aria-controls': 'green-screen-dialog',
+      'aria-expanded': 'false',
+    },
+  });
 
   const statusHost = el('div', { class: 'live-status', attrs: { role: 'status', 'aria-live': 'polite' } });
   const serverStartHint = el('span', {
@@ -1713,7 +1758,12 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         regionSwitch,
       ),
       el('div', { class: 'page-heading__actions' },
-        el('div', { class: 'live-heading-actions' }, refreshButton, layoutButton),
+        el('div', { class: 'live-heading-actions' },
+          refreshButton,
+          layoutButton,
+          greenScreenButton,
+          greenScreenOptionsButton,
+        ),
         serverStartHint,
       ),
     ),
@@ -1728,7 +1778,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     layoutButton.setAttribute('aria-expanded', String(editorOpen));
     if (!editorOpen) {
       endDrag(true);
-      layoutButton.focus({ preventScroll: true });
+      if (!isGreenScreenActive()) layoutButton.focus({ preventScroll: true });
     }
     syncModuleEditing();
   }
@@ -1742,6 +1792,137 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   showCompletedButton.addEventListener('click', showCompletedModules);
   showAllButton.addEventListener('click', showAllModules);
   closeLayoutButton.addEventListener('click', () => setEditorOpen(false));
+
+  function renderGreenScreenOptions() {
+    const config = greenScreenConfig;
+    const defaultAll = !config.onlySelected && config.modules.length === 0;
+    const selected = new Set(config.modules);
+    const moduleInputs = new Map();
+    const moduleRows = layoutOrder.map((key) => {
+      const module = MODULE_BY_KEY.get(key);
+      if (!module) return null;
+      const checked = config.modules.length ? selected.has(key) : defaultAll;
+      const input = el('input', {
+        type: 'checkbox',
+        value: key,
+        checked,
+        dataset: { greenModule: key },
+      });
+      moduleInputs.set(key, input);
+      return el('label', { class: 'green-module-option' },
+        input,
+        el('span', { text: i18n.t(module.labelKey) }),
+      );
+    }).filter(Boolean);
+    const onlySelectedInput = el('input', {
+      type: 'checkbox',
+      checked: config.onlySelected,
+    });
+    onlySelectedInput.addEventListener('change', () => {
+      if (!onlySelectedInput.checked) return;
+      if ([...moduleInputs.values()].every((input) => !input.checked)) {
+        for (const input of moduleInputs.values()) input.checked = true;
+      }
+    });
+    const closeButton = el('button', {
+      type: 'button',
+      class: 'color-dialog__close',
+      attrs: { 'aria-label': i18n.t('greenScreen.close') },
+    }, icon('close', 'icon'));
+    closeButton.addEventListener('click', () => greenScreenDialog.close());
+    const cancelButton = el('button', {
+      type: 'button',
+      class: 'button button--ghost',
+      text: i18n.t('greenScreen.cancel'),
+    });
+    cancelButton.addEventListener('click', () => greenScreenDialog.close());
+    const saveButton = el('button', {
+      type: 'button',
+      class: 'button button--primary',
+      text: i18n.t('greenScreen.save'),
+    });
+    saveButton.addEventListener('click', () => {
+      const modules = [...moduleInputs.entries()]
+        .filter(([, input]) => input.checked)
+        .map(([key]) => key);
+      greenScreenConfig = normalizeGreenScreenConfig({
+        onlySelected: onlySelectedInput.checked,
+        modules,
+      }, [...MODULE_BY_KEY.keys()]);
+      saveGreenScreenConfig(greenScreenConfig);
+      greenScreenDialog.close();
+      if (isGreenScreenActive()) applyLayout();
+    });
+    greenScreenDialog.replaceChildren(
+      el('div', { class: 'color-dialog__layout' },
+        el('div', { class: 'color-dialog__head' },
+          el('div', { class: 'color-dialog__heading' },
+            el('div', { class: 'color-dialog__title' },
+              el('h2', {
+                id: 'green-screen-dialog-title',
+                text: i18n.t('greenScreen.settingsTitle'),
+              }),
+            ),
+            el('p', {
+              class: 'color-dialog__description',
+              id: 'green-screen-dialog-description',
+              text: i18n.t('greenScreen.settingsDescription'),
+            }),
+          ),
+          closeButton,
+        ),
+        el('div', { class: 'color-dialog__body' },
+          el('label', { class: 'green-screen-only' },
+            onlySelectedInput,
+            el('span', { text: i18n.t('greenScreen.onlySelected') }),
+          ),
+          el('p', { class: 'green-screen-note', text: i18n.t('greenScreen.hiddenNote') }),
+          el('fieldset', { class: 'green-module-fieldset' },
+            el('legend', { text: i18n.t('greenScreen.modules') }),
+            el('div', { class: 'green-module-grid' }, ...moduleRows),
+          ),
+        ),
+        el('div', { class: 'color-dialog__footer' },
+          cancelButton,
+          saveButton,
+        ),
+      ),
+    );
+  }
+
+  function openGreenScreenOptions() {
+    if (!greenScreenDialog) {
+      greenScreenDialog = el('dialog', {
+        id: 'green-screen-dialog',
+        class: 'color-dialog green-dialog',
+        attrs: {
+          'aria-labelledby': 'green-screen-dialog-title',
+          'aria-describedby': 'green-screen-dialog-description',
+        },
+      });
+      greenScreenDialog.addEventListener('close', () => {
+        greenScreenOptionsButton.setAttribute('aria-expanded', 'false');
+      });
+      greenScreenDialog.addEventListener('click', (event) => {
+        if (event.target === greenScreenDialog) greenScreenDialog.close();
+      });
+      document.body.append(greenScreenDialog);
+    }
+    if (greenScreenDialog.open) return;
+    renderGreenScreenOptions();
+    greenScreenDialog.showModal();
+    greenScreenOptionsButton.setAttribute('aria-expanded', 'true');
+    greenScreenDialog.querySelector('.green-screen-only input')?.focus({ preventScroll: true });
+  }
+
+  greenScreenButton.addEventListener('click', () => {
+    if (isGreenScreenActive()) {
+      setGreenScreenActive(false);
+      return;
+    }
+    setGreenScreenActive(true);
+  });
+  greenScreenOptionsButton.addEventListener('click', openGreenScreenOptions);
 
   function onDocumentDragOver(event) {
     if (!dragKey) return;
@@ -2533,10 +2714,12 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (!currentModules) return;
     body.replaceChildren();
     if (currentWarning) body.append(currentWarning);
+    const greenScreen = isGreenScreenActive();
     for (const key of layoutOrder) {
       const node = currentModules[key];
       const module = MODULE_BY_KEY.get(key);
       if (!node || !module || isModuleHidden(key) || isModuleAutoHidden(key)) continue;
+      if (!greenScreenModuleAllowed(key, greenScreen, greenScreenConfig)) continue;
       node.classList.add('module', `module--${module.span}`);
       node.dataset.moduleKey = key;
       node.style.viewTransitionName = `module-${key}`;
@@ -2741,6 +2924,15 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (currentModules) applyLayout();
     renderLayoutEditor();
   };
+  const unsubscribeGreenScreen = subscribeGreenScreen((active) => {
+    if (active) {
+      if (editorOpen) setEditorOpen(false);
+      if (greenScreenDialog?.open) greenScreenDialog.close();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    }
+    if (currentModules) applyLayout();
+    renderLayoutEditor();
+  });
   window.addEventListener('resize', onResize, { passive: true });
   window.addEventListener('storage', onCompletionStorageChange);
   if (document.fonts?.ready) {
@@ -2761,6 +2953,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       weaponStoresAlive = false;
       endDrag(false);
       document.removeEventListener('dragover', onDocumentDragOver);
+      unsubscribeGreenScreen();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('storage', onCompletionStorageChange);
       if (masonryFrame) cancelAnimationFrame(masonryFrame);
@@ -2769,6 +2962,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       completedTimer = 0;
       document.documentElement.classList.remove('layout-editing');
       body.classList.remove('layout-editing');
+      greenScreenDialog?.remove();
+      greenScreenDialog = null;
       document.querySelectorAll('dialog.circuit-dialog').forEach((dialog) => dialog.close());
     },
   };

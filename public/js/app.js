@@ -35,6 +35,11 @@ import {
   parseCustomColorAuto,
   parseCustomColors,
 } from './custom-colors.js';
+import {
+  initGreenScreenMode,
+  isGreenScreenActive,
+  subscribeGreenScreen,
+} from './green-screen.js';
 
 const THEME_KEY = 'wf-nexus-theme';
 const COLOR_KEY = CUSTOM_COLOR_STORAGE_KEY;
@@ -71,6 +76,7 @@ const state = {
   customColors: {},
   autoAdvanced: true,
   generatedColors: {},
+  effectiveColors: {},
 };
 
 const main = document.getElementById('main');
@@ -123,6 +129,14 @@ function syncCustomColorButton() {
   );
 }
 
+function applyCurrentCustomColorOverrides() {
+  applyCustomColorOverrides(
+    document.documentElement,
+    isGreenScreenActive() ? {} : state.effectiveColors,
+  );
+  syncCustomColorButton();
+}
+
 function applyCustomColorState(colors = readCustomColors()) {
   state.customColors = parseCustomColors(colors);
   state.autoAdvanced = readCustomColorAuto();
@@ -132,19 +146,19 @@ function applyCustomColorState(colors = readCustomColors()) {
       applyCustomColorOverrides(document.documentElement, manualCore);
       const generated = generateAdvancedColors(readEffectiveCoreColors());
       state.generatedColors = generated;
+      state.effectiveColors = { ...manualCore, ...generated };
       writeStorage(CUSTOM_COLOR_GENERATED_STORAGE_KEY, JSON.stringify(generated));
-      applyCustomColorOverrides(document.documentElement, { ...manualCore, ...generated });
     } else {
       state.generatedColors = {};
+      state.effectiveColors = {};
       writeStorage(CUSTOM_COLOR_GENERATED_STORAGE_KEY, null);
-      applyCustomColorOverrides(document.documentElement, {});
     }
   } else {
     state.generatedColors = {};
+    state.effectiveColors = state.customColors;
     writeStorage(CUSTOM_COLOR_GENERATED_STORAGE_KEY, null);
-    applyCustomColorOverrides(document.documentElement, state.customColors);
   }
-  syncCustomColorButton();
+  applyCurrentCustomColorOverrides();
 }
 
 function persistCustomColorState(colors) {
@@ -1322,6 +1336,7 @@ function setupColorControls() {
   }
   colorCustomizeButton.setAttribute('aria-expanded', 'false');
   colorCustomizeButton.addEventListener('click', () => {
+    if (isGreenScreenActive()) return;
     if (!colorDialog) {
       colorDialog = el('dialog', {
         id: 'color-dialog',
@@ -1575,6 +1590,11 @@ function setupStorageSync() {
 }
 
 async function init() {
+  initGreenScreenMode();
+  subscribeGreenScreen((active) => {
+    applyCurrentCustomColorOverrides();
+    if (active && colorDialog?.open) colorDialog.close();
+  });
   applyTheme(currentTheme());
   applyCustomColorState();
   state.lang = normalizeLang(readStorage(LANG_KEY) || detectLang());

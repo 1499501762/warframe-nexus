@@ -9401,3 +9401,124 @@ html {
     forced-color-adjust: none;
   }
 }
+
+/* Green-screen / OBS display mode. */
+
+html.green-screen {
+  --green-screen-key: #00ff00;
+  --shadow: none;
+  --shadow-strong: none;
+  background: var(--green-screen-key) !important;
+}
+
+html.green-screen body {
+  background: var(--green-screen-key) !important;
+}
+
+html.green-screen .site-header,
+html.green-screen .site-footer,
+html.green-screen .skip-link,
+html.green-screen .page-heading,
+html.green-screen .live-status,
+html.green-screen .server-start-hint,
+html.green-screen .layout-editor,
+html.green-screen .update-banner,
+html.green-screen .tab-group__bar,
+html.green-screen .tab-group__progress,
+html.green-screen button,
+html.green-screen .button,
+html.green-screen .module-actions,
+html.green-screen .module-drag-handle,
+html.green-screen .module-resize-handle {
+  display: none !important;
+}
+
+html.green-screen .site-main,
+html.green-screen .live-page,
+html.green-screen .live-body {
+  background: transparent !important;
+}
+
+html.green-screen .panel {
+  box-shadow: none !important;
+}
+
+html.green-screen .module-pager {
+  display: none !important;
+}
+
+html.green-screen .module.has-custom-height.has-overflow.is-paged > .module-scrollbar {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+html.green-screen .tab-group .tab-panel .section-heading__title h2 {
+  display: block !important;
+}
+
+.green-screen-only {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.green-screen-only input,
+.green-module-option input {
+  accent-color: var(--accent);
+}
+
+.green-screen-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.green-module-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.green-module-fieldset legend {
+  margin-bottom: 0.45rem;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.green-module-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.25rem 0.65rem;
+  max-height: min(26rem, 45vh);
+  padding: 0.6rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+
+.green-module-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.28rem 0.2rem;
+  color: var(--text);
+  font-size: 0.82rem;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.green-module-option:hover {
+  background: var(--surface-2);
+}
+
+.green-module-option input {
+  margin-top: 0.15rem;
+}

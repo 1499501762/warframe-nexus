@@ -15,53 +15,65 @@
         var scheme = document.querySelector('meta[name="color-scheme"]');
         if (scheme) scheme.setAttribute('content', savedTheme);
       }
-      var colorAutoAdvanced = localStorage.getItem('wf-nexus-custom-colors-auto') !== 'off';
-      var storedColors = JSON.parse(localStorage.getItem('wf-nexus-custom-colors') || '{}');
-      var storedGeneratedColors = JSON.parse(localStorage.getItem('wf-nexus-custom-colors-generated') || '{}');
-      if (storedColors && typeof storedColors === 'object' && !Array.isArray(storedColors)) {
-        var colorCoreVariables = ['--bg', '--surface', '--text', '--accent'];
-        var colorAdvancedVariables = [
-          '--bg-elevated', '--surface-2', '--surface-3', '--border', '--border-strong',
-          '--text-muted', '--text-faint',
-          '--accent-strong', '--accent-soft', '--accent-contrast',
-          '--gold', '--gold-soft', '--danger', '--danger-soft',
-          '--ok', '--ok-soft', '--blue', '--blue-soft'
-        ];
-        var colorVariables = colorCoreVariables.concat(colorAdvancedVariables);
-        var effectiveColors = {};
-        var hasManualColor = false;
-        for (var colorIndex = 0; colorIndex < colorVariables.length; colorIndex += 1) {
-          var colorVariable = colorVariables[colorIndex];
-          var colorValue = storedColors[colorVariable];
-          if (typeof colorValue === 'string' && /^#[0-9a-fA-F]{6}$/.test(colorValue)) {
-            hasManualColor = true;
-            if (colorIndex < colorCoreVariables.length || !colorAutoAdvanced) {
-              effectiveColors[colorVariable] = colorValue.toLowerCase();
+      var greenScreenRequested = false;
+      try {
+        greenScreenRequested = (new URLSearchParams(window.location.search).get('bg') || '').toLowerCase() === 'green';
+      } catch (error) {}
+      if (!greenScreenRequested) {
+        try {
+          greenScreenRequested = localStorage.getItem('wf-nexus-green-screen-mode') === 'on';
+        } catch (error) {}
+      }
+      if (greenScreenRequested) document.documentElement.classList.add('green-screen');
+      if (!greenScreenRequested) {
+        var colorAutoAdvanced = localStorage.getItem('wf-nexus-custom-colors-auto') !== 'off';
+        var storedColors = JSON.parse(localStorage.getItem('wf-nexus-custom-colors') || '{}');
+        var storedGeneratedColors = JSON.parse(localStorage.getItem('wf-nexus-custom-colors-generated') || '{}');
+        if (storedColors && typeof storedColors === 'object' && !Array.isArray(storedColors)) {
+          var colorCoreVariables = ['--bg', '--surface', '--text', '--accent'];
+          var colorAdvancedVariables = [
+            '--bg-elevated', '--surface-2', '--surface-3', '--border', '--border-strong',
+            '--text-muted', '--text-faint',
+            '--accent-strong', '--accent-soft', '--accent-contrast',
+            '--gold', '--gold-soft', '--danger', '--danger-soft',
+            '--ok', '--ok-soft', '--blue', '--blue-soft'
+          ];
+          var colorVariables = colorCoreVariables.concat(colorAdvancedVariables);
+          var effectiveColors = {};
+          var hasManualColor = false;
+          for (var colorIndex = 0; colorIndex < colorVariables.length; colorIndex += 1) {
+            var colorVariable = colorVariables[colorIndex];
+            var colorValue = storedColors[colorVariable];
+            if (typeof colorValue === 'string' && /^#[0-9a-fA-F]{6}$/.test(colorValue)) {
+              hasManualColor = true;
+              if (colorIndex < colorCoreVariables.length || !colorAutoAdvanced) {
+                effectiveColors[colorVariable] = colorValue.toLowerCase();
+              }
             }
           }
-        }
-        if (
-          colorAutoAdvanced
-          && hasManualColor
-          && storedGeneratedColors
-          && typeof storedGeneratedColors === 'object'
-          && !Array.isArray(storedGeneratedColors)
-        ) {
-          for (var advancedIndex = 0; advancedIndex < colorAdvancedVariables.length; advancedIndex += 1) {
-            var advancedVariable = colorAdvancedVariables[advancedIndex];
-            var generatedValue = storedGeneratedColors[advancedVariable];
-            if (typeof generatedValue === 'string' && /^#[0-9a-fA-F]{6}$/.test(generatedValue)) {
-              effectiveColors[advancedVariable] = generatedValue.toLowerCase();
+          if (
+            colorAutoAdvanced
+            && hasManualColor
+            && storedGeneratedColors
+            && typeof storedGeneratedColors === 'object'
+            && !Array.isArray(storedGeneratedColors)
+          ) {
+            for (var advancedIndex = 0; advancedIndex < colorAdvancedVariables.length; advancedIndex += 1) {
+              var advancedVariable = colorAdvancedVariables[advancedIndex];
+              var generatedValue = storedGeneratedColors[advancedVariable];
+              if (typeof generatedValue === 'string' && /^#[0-9a-fA-F]{6}$/.test(generatedValue)) {
+                effectiveColors[advancedVariable] = generatedValue.toLowerCase();
+              }
             }
           }
-        }
-        var effectiveVariables = Object.keys(effectiveColors);
-        for (var effectiveIndex = 0; effectiveIndex < effectiveVariables.length; effectiveIndex += 1) {
-          var effectiveVariable = effectiveVariables[effectiveIndex];
-          document.documentElement.style.setProperty(
-            effectiveVariable,
-            effectiveColors[effectiveVariable]
-          );
+          var effectiveVariables = Object.keys(effectiveColors);
+          for (var effectiveIndex = 0; effectiveIndex < effectiveVariables.length; effectiveIndex += 1) {
+            var effectiveVariable = effectiveVariables[effectiveIndex];
+            document.documentElement.style.setProperty(
+              effectiveVariable,
+              effectiveColors[effectiveVariable]
+            );
+          }
         }
       }
     } catch (error) {}
