@@ -17,8 +17,20 @@ import { createDropsPage, DROPS_UPDATED_EVENT } from './pages/drops.js';
 import { renderNotFound, renderPlaceholder } from './pages/placeholder.js';
 import { loadSteelPathIncursions } from './steel-path-incursions.js';
 import { loadVersionedJson } from './versioned-data.js';
+import {
+  applyCustomColorOverrides,
+  contrastWarnings,
+  CUSTOM_COLOR_GROUPS,
+  CUSTOM_COLOR_LABELS,
+  CUSTOM_COLOR_STORAGE_KEY,
+  CUSTOM_COLOR_VARIABLES,
+  MIN_CONTRAST_RATIO,
+  normalizeHexColor,
+  parseCustomColors,
+} from './custom-colors.js';
 
 const THEME_KEY = 'wf-nexus-theme';
+const COLOR_KEY = CUSTOM_COLOR_STORAGE_KEY;
 const LANG_KEY = 'wf-nexus-lang';
 const REGION_KEY = 'wf-nexus-region';
 const REFRESH_MS = 5 * 60_000;
@@ -49,13 +61,16 @@ const state = {
   refreshBlockedUntil: 0,
   refreshFailures: 0,
   expiryRefreshAfter: 0,
+  customColors: {},
 };
 
 const main = document.getElementById('main');
 const navList = document.getElementById('nav-list');
 const languageSwitch = document.getElementById('language-switch');
 const themeSwitch = document.getElementById('theme-switch');
+const colorCustomizeButton = document.getElementById('color-customize');
 const nav = document.querySelector('.site-nav');
+let colorDialog = null;
 
 function readStorage(key) {
   try {
@@ -72,6 +87,34 @@ function writeStorage(key, value) {
   } catch {
     // Storage can be disabled; the site still works for this session.
   }
+}
+
+function readCustomColors() {
+  return parseCustomColors(readStorage(COLOR_KEY));
+}
+
+function syncCustomColorButton() {
+  if (!colorCustomizeButton) return;
+  colorCustomizeButton.classList.toggle(
+    'is-customized',
+    Object.keys(state.customColors || {}).length > 0,
+  );
+}
+
+function applyCustomColorState(colors = readCustomColors()) {
+  state.customColors = parseCustomColors(colors);
+  applyCustomColorOverrides(document.documentElement, state.customColors);
+  syncCustomColorButton();
+}
+
+function persistCustomColorState(colors) {
+  state.customColors = parseCustomColors(colors);
+  writeStorage(
+    COLOR_KEY,
+    Object.keys(state.customColors).length ? JSON.stringify(state.customColors) : null,
+  );
+  applyCustomColorOverrides(document.documentElement, state.customColors);
+  syncCustomColorButton();
 }
 
 function currentTheme() {
@@ -961,6 +1004,255 @@ function setRegion(region) {
   renderRoute({ focus: false });
 }
 
+function parseHexInput(value) {
+  const text = String(value ?? '').trim();
+  return normalizeHexColor(text.startsWith('#') ? text : `#${text}`);
+}
+
+function readEffectiveColors() {
+  const styles = getComputedStyle(document.documentElement);
+  const colors = {};
+  for (const variable of CUSTOM_COLOR_VARIABLES) {
+    colors[variable] = normalizeHexColor(styles.getPropertyValue(variable));
+  }
+  return colors;
+}
+
+function colorDialogId(variable, suffix) {
+  return `color-${variable.replace(/^--/, '')}-${suffix}`;
+}
+
+function renderColorDialog() {
+  if (!colorDialog || !state.i18n) return;
+  const i18n = state.i18n;
+  const previousAdvanced = colorDialog.querySelector('details.color-advanced');
+  const advancedHasOverride = CUSTOM_COLOR_GROUPS.slice(1).some((group) => (
+    group.variables.some((variable) => Boolean(state.customColors[variable]))
+  ));
+  const advancedOpen = previousAdvanced ? previousAdvanced.open : advancedHasOverride;
+  const effective = readEffectiveColors();
+  const contrastHost = el('div', { class: 'color-contrast', attrs: { role: 'status' } });
+  let contrastSignature = null;
+  const updateContrast = () => {
+    const warnings = contrastWarnings(readEffectiveColors());
+    const signature = warnings
+      .map((warning) => `${warning.foreground}:${warning.background}:${warning.ratio.toFixed(2)}`)
+      .join('|');
+    if (signature === contrastSignature) return;
+    contrastSignature = signature;
+    contrastHost.classList.toggle('is-warning', warnings.length > 0);
+    contrastHost.classList.toggle('is-ok', warnings.length === 0);
+    if (!warnings.length) {
+      contrastHost.replaceChildren(el('p', {
+        class: 'color-contrast__message',
+        text: i18n.t('colors.contrastOk', { minimum: MIN_CONTRAST_RATIO.toFixed(1) }),
+      }));
+      return;
+    }
+    contrastHost.replaceChildren(
+      el('h3', { class: 'color-contrast__title', text: i18n.t('colors.contrastTitle') }),
+      el('p', {
+        class: 'color-contrast__note',
+        text: i18n.t('colors.contrastNote', { minimum: MIN_CONTRAST_RATIO.toFixed(1) }),
+      }),
+      el('ul', { class: 'color-contrast__list' },
+        ...warnings.map((warning) => el('li', {
+          text: i18n.t('colors.contrastPair', {
+            foreground: i18n.t(CUSTOM_COLOR_LABELS[warning.foreground]),
+            background: i18n.t(CUSTOM_COLOR_LABELS[warning.background]),
+            ratio: warning.ratio.toFixed(2),
+          }),
+        })),
+      ),
+    );
+  };
+
+  const applyColor = (variable, color) => {
+    if (!color || state.customColors[variable] === color) return;
+    persistCustomColorState({ ...state.customColors, [variable]: color });
+    updateContrast();
+  };
+
+  const createColorField = (variable) => {
+    const label = i18n.t(CUSTOM_COLOR_LABELS[variable]);
+    const initial = normalizeHexColor(effective[variable]) || '#000000';
+    const picker = el('input', {
+      type: 'color',
+      class: 'color-field__picker',
+      id: colorDialogId(variable, 'picker'),
+      value: initial,
+      dataset: { colorVariable: variable },
+      attrs: {
+        'aria-label': i18n.t('colors.pickerFor', { name: label }),
+        'aria-describedby': colorDialogId(variable, 'error'),
+      },
+    });
+    const hex = el('input', {
+      type: 'text',
+      class: 'color-field__hex',
+      id: colorDialogId(variable, 'hex'),
+      value: initial,
+      dataset: { colorVariable: variable },
+      attrs: {
+        'aria-label': i18n.t('colors.hexFor', { name: label }),
+        'aria-describedby': colorDialogId(variable, 'error'),
+        spellcheck: 'false',
+        autocomplete: 'off',
+        maxlength: '7',
+        placeholder: '#69d5d0',
+      },
+    });
+    const error = el('span', {
+      class: 'color-field__error',
+      id: colorDialogId(variable, 'error'),
+      text: i18n.t('colors.invalidHex'),
+      hidden: true,
+    });
+    const clearError = () => {
+      hex.removeAttribute('aria-invalid');
+      error.hidden = true;
+    };
+    const showError = () => {
+      hex.setAttribute('aria-invalid', 'true');
+      error.hidden = false;
+    };
+    const commit = (color) => {
+      if (!color) return;
+      picker.value = color;
+      hex.value = color;
+      clearError();
+      applyColor(variable, color);
+    };
+    picker.addEventListener('input', () => {
+      const color = normalizeHexColor(picker.value);
+      if (color) commit(color);
+    });
+    hex.addEventListener('input', () => {
+      const color = parseHexInput(hex.value);
+      if (color) commit(color);
+    });
+    hex.addEventListener('change', () => {
+      const color = parseHexInput(hex.value);
+      if (color) commit(color);
+      else showError();
+    });
+    return el('div', { class: 'color-field' },
+      el('div', { class: 'color-field__label' },
+        el('span', { class: 'color-field__name', text: label }),
+        el('code', { class: 'color-field__var', text: variable }),
+      ),
+      el('div', { class: 'color-field__controls' }, picker, hex),
+      error,
+    );
+  };
+
+  const renderColorGroup = (group, headingTag = 'h3') => el('section', {
+    class: 'color-dialog__group',
+  },
+    el(headingTag, {
+      class: 'color-dialog__group-title',
+      text: i18n.t(group.labelKey),
+    }),
+    el('div', { class: 'color-grid' },
+      ...group.variables.map((variable) => createColorField(variable)),
+    ),
+  );
+
+  const closeButton = el('button', {
+    type: 'button',
+    class: 'color-dialog__close',
+    attrs: { 'aria-label': i18n.t('colors.close') },
+  }, icon('close', 'icon'));
+  closeButton.addEventListener('click', () => colorDialog.close());
+
+  const advanced = el('details', { class: 'color-advanced' },
+    el('summary', { class: 'color-advanced__summary', text: i18n.t('colors.advanced') }),
+    el('div', { class: 'color-advanced__content' },
+      ...CUSTOM_COLOR_GROUPS.slice(1).map((group) => renderColorGroup(group, 'h4')),
+    ),
+  );
+  advanced.open = advancedOpen;
+
+  const restoreButton = el('button', {
+    type: 'button',
+    class: 'button button--ghost',
+    text: i18n.t('colors.restore'),
+  });
+  restoreButton.addEventListener('click', () => {
+    persistCustomColorState({});
+    renderColorDialog();
+    colorDialog.querySelector('input[type="color"]')?.focus({ preventScroll: true });
+  });
+  const doneButton = el('button', {
+    type: 'button',
+    class: 'button button--primary',
+    text: i18n.t('colors.done'),
+  });
+  doneButton.addEventListener('click', () => colorDialog.close());
+
+  colorDialog.replaceChildren(
+    el('div', { class: 'color-dialog__layout' },
+      el('div', { class: 'color-dialog__head' },
+        el('div', { class: 'color-dialog__heading' },
+          el('div', { class: 'color-dialog__title' },
+            icon('colors', 'icon'),
+            el('h2', { id: 'color-dialog-title', text: i18n.t('colors.title') }),
+          ),
+          el('p', {
+            class: 'color-dialog__description',
+            id: 'color-dialog-description',
+            text: i18n.t('colors.description'),
+          }),
+        ),
+        closeButton,
+      ),
+      el('div', { class: 'color-dialog__body' },
+        contrastHost,
+        renderColorGroup(CUSTOM_COLOR_GROUPS[0]),
+        advanced,
+      ),
+      el('div', { class: 'color-dialog__footer' },
+        restoreButton,
+        doneButton,
+      ),
+    ),
+  );
+  updateContrast();
+}
+
+function setupColorControls() {
+  if (!colorCustomizeButton) return;
+  if (!colorCustomizeButton.querySelector('.icon')) {
+    colorCustomizeButton.prepend(icon('colors', 'icon'));
+  }
+  colorCustomizeButton.setAttribute('aria-expanded', 'false');
+  colorCustomizeButton.addEventListener('click', () => {
+    if (!colorDialog) {
+      colorDialog = el('dialog', {
+        id: 'color-dialog',
+        class: 'color-dialog',
+        attrs: {
+          'aria-labelledby': 'color-dialog-title',
+          'aria-describedby': 'color-dialog-description',
+        },
+      });
+      colorDialog.addEventListener('close', () => {
+        colorCustomizeButton.setAttribute('aria-expanded', 'false');
+      });
+      colorDialog.addEventListener('click', (event) => {
+        if (event.target === colorDialog) colorDialog.close();
+      });
+      document.body.append(colorDialog);
+    }
+    if (colorDialog.open) return;
+    renderColorDialog();
+    colorDialog.showModal();
+    colorCustomizeButton.setAttribute('aria-expanded', 'true');
+    colorDialog.querySelector('input[type="color"]')?.focus({ preventScroll: true });
+  });
+  syncCustomColorButton();
+}
+
 function setupControls() {
   languageSwitch?.addEventListener('click', (event) => {
     const button = event.target.closest('[data-lang]');
@@ -1171,11 +1463,16 @@ function setupStorageSync() {
     if (event.key === THEME_KEY) {
       applyTheme(event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : 'auto');
     }
+    if (event.key === COLOR_KEY) {
+      applyCustomColorState();
+      if (colorDialog?.open) renderColorDialog();
+    }
   });
 }
 
 async function init() {
   applyTheme(currentTheme());
+  applyCustomColorState();
   state.lang = normalizeLang(readStorage(LANG_KEY) || detectLang());
   state.region = normalizeRegion(readStorage(REGION_KEY));
   await ensureLocaleAndTerms(state.lang);
@@ -1194,6 +1491,7 @@ async function init() {
   renderNav();
   setupNavScrollHints();
   setupControls();
+  setupColorControls();
   setupStorageSync();
   setupServiceWorker();
   setupAutoHideHeader();
