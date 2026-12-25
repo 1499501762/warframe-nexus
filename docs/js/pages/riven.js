@@ -493,7 +493,7 @@ export function createRivenPage({ i18n }) {
     i18n.t('riven.none'),
     i18n.t('riven.has'),
     i18n.t('riven.negativeSwitch'),
-    false,
+    true,
     () => onAnalysisNegativeToggle(),
   );
   let switchesTouched = false;
@@ -687,7 +687,7 @@ export function createRivenPage({ i18n }) {
     i18n.t('riven.none'),
     i18n.t('riven.has'),
     i18n.t('riven.negativeSwitch'),
-    false,
+    true,
     () => onViewerControlChange(),
   );
   const viewerTitle = el('h2', {
@@ -1795,7 +1795,7 @@ export function createRivenPage({ i18n }) {
     analysisRankOutput.textContent = i18n.t('riven.rankOption', { rank: 8 });
     switchesTouched = false;
     analysisThird.input.checked = false;
-    analysisNegative.input.checked = false;
+    analysisNegative.input.checked = true;
     renderAnalysisRows();
     syncAnalysisSliders();
     renderTables();
