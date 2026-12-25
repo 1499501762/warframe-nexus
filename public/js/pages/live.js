@@ -45,11 +45,22 @@ import {
   moduleWidthOptions,
   resizeWidthFromPointer,
 } from '../layout-width.js';
+import {
+  clampTabIntervalMs,
+  DEFAULT_TAB_INTERVAL_MS,
+  groupForModule,
+  groupTabsAtAnchor,
+  mergeGroupTarget,
+  nextGroupTab,
+  normalizeGroups,
+  removeModuleFromGroup,
+} from '../layout-groups.js';
 
 const LAYOUT_KEY = 'wf-nexus-worldstate-layout';
 const WIDTH_KEY = 'wf-nexus-worldstate-widths';
 const ADAPTIVE_KEY = 'wf-nexus-worldstate-adaptive';
 const HIDDEN_KEY = 'wf-nexus-worldstate-hidden';
+const GROUPS_KEY = 'wf-nexus-worldstate-groups';
 const COMPLETED_KEY = WORLDSTATE_COMPLETED_KEY;
 const LAYOUT_VERSION_KEY = 'wf-nexus-worldstate-layout-version';
 const LAYOUT_VERSION = '13';
@@ -320,6 +331,26 @@ function loadLayoutWidths() {
 function saveLayoutWidths(widths) {
   try {
     localStorage.setItem(WIDTH_KEY, JSON.stringify(widths));
+  } catch {
+    // Storage may be unavailable (private mode / file:// restrictions).
+  }
+}
+
+function loadTabGroups() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(GROUPS_KEY) || '[]');
+    const groups = normalizeGroups(parsed, [...MODULE_BY_KEY.keys()]);
+    saveTabGroups(groups);
+    return groups;
+  } catch {
+    saveTabGroups([]);
+    return [];
+  }
+}
+
+function saveTabGroups(groups) {
+  try {
+    localStorage.setItem(GROUPS_KEY, JSON.stringify(groups));
   } catch {
     // Storage may be unavailable (private mode / file:// restrictions).
   }
@@ -1572,6 +1603,11 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let adaptiveLayout = loadAdaptiveLayout();
   let hiddenModules = loadHiddenModules();
   let completedModules = loadCompletedModules();
+  let groups = loadTabGroups();
+  let currentGroups = new Map();
+  const groupRuntimes = new Map();
+  let groupSequence = 0;
+  let groupTicker = 0;
   let completedTimer = 0;
   let editorOpen = false;
   let dragKey = null;
@@ -1582,6 +1618,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let autoScrollFrame = 0;
   let pointerDragCleanup = null;
   let resizeState = null;
+  let mergeTarget = null;
+  let tabDrag = null;
   const AUTO_SCROLL_EDGE = 96;
   const AUTO_SCROLL_MAX = 8;
 
@@ -1752,10 +1790,18 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   closeLayoutButton.addEventListener('click', () => setEditorOpen(false));
 
   function onDocumentDragOver(event) {
+    if (tabDrag) {
+      if (Number.isFinite(event.clientX)) tabDrag.x = event.clientX;
+      if (Number.isFinite(event.clientY)) tabDrag.y = event.clientY;
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      event.preventDefault();
+      return;
+    }
     if (!dragKey) return;
     dragPointerX = Number.isFinite(event.clientX) ? event.clientX : dragPointerX;
     dragPointerY = Number.isFinite(event.clientY) ? event.clientY : dragPointerY;
     startAutoScroll();
+    previewAtPoint();
   }
   document.addEventListener('dragover', onDocumentDragOver);
 
@@ -1775,6 +1821,124 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
 
   function prefersReducedMotion() {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  function createGroupId() {
+    let id;
+    do {
+      groupSequence += 1;
+      id = `tab-group-${groupSequence}`;
+    } while (groups.some((group) => group.id === id));
+    return id;
+  }
+
+  function groupVisibleTabs(group) {
+    return group.tabs.filter((key) => !isModuleHidden(key) && !isModuleAutoHidden(key));
+  }
+
+  function groupRuntime(group) {
+    let runtime = groupRuntimes.get(group.id);
+    if (!runtime) {
+      runtime = {
+        remainingMs: group.intervalMs,
+        lastTick: Date.now(),
+        pauseHover: false,
+        pauseFocus: false,
+      };
+      groupRuntimes.set(group.id, runtime);
+    }
+    runtime.remainingMs = Math.max(0, Math.min(group.intervalMs, runtime.remainingMs));
+    return runtime;
+  }
+
+  function resetGroupRuntime(group) {
+    const runtime = groupRuntime(group);
+    runtime.remainingMs = group.intervalMs;
+    runtime.lastTick = Date.now();
+  }
+
+  function syncGroupTicker() {
+    const needsTicker = groups.some((group) => group.autoSwitch);
+    if (needsTicker && !groupTicker) {
+      groupTicker = window.setInterval(tickGroupSwitcher, 100);
+    } else if (!needsTicker && groupTicker) {
+      window.clearInterval(groupTicker);
+      groupTicker = 0;
+    }
+  }
+
+  function refreshGroupProgress(group) {
+    const ui = currentGroups.get(group.id);
+    if (!ui) return;
+    const runtime = groupRuntime(group);
+    const visible = group.autoSwitch && groupVisibleTabs(group).length > 1;
+    ui.node.classList.toggle('is-auto-switching', visible);
+    if (!ui.progress) return;
+    ui.progress.hidden = !visible;
+    if (!visible) return;
+    const ratio = Math.max(0, Math.min(group.intervalMs > 0 ? runtime.remainingMs / group.intervalMs : 0, 1));
+    if (ui.progressFill) ui.progressFill.style.transform = `scaleX(${ratio})`;
+    const percent = Math.round(ratio * 100);
+    if (ui.progress.getAttribute('aria-valuenow') !== String(percent)) {
+      ui.progress.setAttribute('aria-valuenow', String(percent));
+    }
+  }
+
+  function tickGroupSwitcher() {
+    const now = Date.now();
+    const pageVisible = document.visibilityState === 'visible';
+    const reduceMotion = prefersReducedMotion();
+    for (const group of groups) {
+      const runtime = groupRuntimes.get(group.id);
+      if (!runtime) continue;
+      const ui = currentGroups.get(group.id);
+      if (!pageVisible || reduceMotion || !ui || !group.autoSwitch) {
+        runtime.lastTick = now;
+        continue;
+      }
+      const tabs = groupVisibleTabs(group);
+      if (tabs.length < 2) {
+        runtime.lastTick = now;
+        refreshGroupProgress(group);
+        continue;
+      }
+      if (runtime.pauseHover || runtime.pauseFocus) {
+        runtime.lastTick = now;
+        continue;
+      }
+      runtime.remainingMs -= Math.max(0, now - runtime.lastTick);
+      runtime.lastTick = now;
+      if (runtime.remainingMs <= 0) {
+        const next = nextGroupTab(group, tabs);
+        if (next) activateGroupTab(group, next, { focus: false, resetTimer: true });
+        else runtime.remainingMs = group.intervalMs;
+      }
+      refreshGroupProgress(group);
+    }
+  }
+
+  function activateGroupTab(group, key, { focus = false, resetTimer = true } = {}) {
+    if (!group.tabs.includes(key)) return;
+    group.active = key;
+    saveTabGroups(groups);
+    const ui = currentGroups.get(group.id);
+    if (ui) {
+      for (const [tabKey, button] of ui.tabs) {
+        const selected = tabKey === key;
+        button.setAttribute('aria-selected', String(selected));
+        button.classList.toggle('is-active', selected);
+        button.tabIndex = selected ? 0 : -1;
+      }
+      for (const [tabKey, panel] of ui.panels) {
+        const selected = tabKey === key;
+        panel.hidden = !selected;
+        panel.classList.toggle('is-current', selected);
+      }
+      if (focus) ui.tabs.get(key)?.focus({ preventScroll: true });
+    }
+    if (resetTimer) resetGroupRuntime(group);
+    refreshGroupProgress(group);
+    scheduleMasonry();
   }
 
   function transitionLayout(update, leavingKey = null) {
@@ -1940,18 +2104,94 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
   }
 
+  function isInnerGroupModule(node) {
+    return Boolean(node?.closest?.('.tab-group') && !node.classList.contains('tab-group'));
+  }
+
+  function currentSlotNodes() {
+    const nodes = new Map();
+    for (const node of body.children) {
+      if (!node.classList.contains('module')) continue;
+      const key = node.dataset.moduleKey;
+      if (key) nodes.set(key, node);
+    }
+    return nodes;
+  }
+
+  function resolveDragTarget(element) {
+    if (!element) return null;
+    const listItem = element.closest('.layout-item');
+    if (listItem) {
+      return {
+        node: listItem,
+        key: listItem.dataset.layoutKey,
+        isList: true,
+      };
+    }
+    const raw = element.closest('.module');
+    if (!raw) return null;
+    const groupNode = raw.closest('.tab-group');
+    if (groupNode) {
+      const group = currentGroups.get(groupNode.dataset.groupId)?.group;
+      if (!group) return null;
+      return {
+        node: groupNode,
+        key: group.tabs[0],
+        isList: false,
+        isGroup: true,
+      };
+    }
+    const key = raw.dataset.moduleKey;
+    if (!key) return null;
+    return { node: raw, key, isList: false };
+  }
+
+  function canMergeWith(info) {
+    if (!info || info.isList || !info.key || info.key === dragKey) return false;
+    const sourceGroup = groupForModule(groups, dragKey);
+    if (sourceGroup && sourceGroup.tabs[0] !== dragKey) return false;
+    const targetGroup = groupForModule(groups, info.key);
+    if (sourceGroup && targetGroup && sourceGroup.id === targetGroup.id) return false;
+    return true;
+  }
+
+  function isMergeZone(info) {
+    if (!info || info.isList) return false;
+    const rect = info.node.getBoundingClientRect();
+    if (!rect.height) return false;
+    const relativeY = (dragPointerY - rect.top) / rect.height;
+    return relativeY > 0.25 && relativeY < 0.75;
+  }
+
+  function setMergeTarget(info) {
+    const next = info ? { key: info.key, node: info.node } : null;
+    if (mergeTarget?.key === next?.key && mergeTarget?.node === next?.node) return;
+    mergeTarget?.node.classList.remove('is-merge-target');
+    mergeTarget = next;
+    if (mergeTarget) {
+      restorePreviewOrder();
+      mergeTarget.node.classList.add('is-merge-target');
+    }
+  }
+
   function previewAtPoint() {
     if (!dragKey) return;
-    const target = document.elementFromPoint(dragPointerX, dragPointerY)?.closest('.module, .layout-item');
-    if (!target) return;
-    const key = target.dataset.moduleKey || target.dataset.layoutKey;
-    if (!key || key === dragKey) return;
-    const rect = target.getBoundingClientRect();
-    const isList = target.classList.contains('layout-item');
-    const after = isList
+    const info = resolveDragTarget(document.elementFromPoint(dragPointerX, dragPointerY));
+    if (!info) {
+      setMergeTarget(null);
+      return;
+    }
+    if (!info.isList && canMergeWith(info) && isMergeZone(info)) {
+      setMergeTarget(info);
+      return;
+    }
+    setMergeTarget(null);
+    if (!info.key || info.key === dragKey) return;
+    const rect = info.node.getBoundingClientRect();
+    const after = info.isList
       ? dragPointerX > rect.left + rect.width / 2
       : dragPointerY > rect.top + rect.height / 2;
-    previewReorder(dragKey, key, after);
+    previewReorder(dragKey, info.key, after);
   }
 
   function autoScrollStep() {
@@ -2033,8 +2273,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
   }
 
-  function previewReorder(sourceKey, targetKey, after) {
-    const next = orderWithMove(sourceKey, targetKey, after);
+  function applyPreviewOrder(next) {
     if (!next || next.join('\u0000') === layoutOrder.join('\u0000')) return;
     const nodes = [
       ...[...body.children].filter((node) => node.classList.contains('module')),
@@ -2048,9 +2287,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
 
     // Move existing nodes around the drag source instead of rebuilding the
     // grid. The source stays connected, so the native drag remains active.
-    const moduleNodes = layoutOrder
-      .map((key) => currentModules?.[key])
-      .filter(Boolean);
+    const slots = currentSlotNodes();
+    const moduleNodes = layoutOrder.map((key) => slots.get(key)).filter(Boolean);
     reorderChildren(body, moduleNodes, dragSourceNode);
     const itemNodes = layoutOrder
       .map((key) => layoutList.querySelector(`[data-layout-key="${key}"]`))
@@ -2069,6 +2307,15 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
   }
 
+  function previewReorder(sourceKey, targetKey, after) {
+    applyPreviewOrder(orderWithMove(sourceKey, targetKey, after));
+  }
+
+  function restorePreviewOrder() {
+    if (!dragStartOrder) return;
+    applyPreviewOrder(dragStartOrder);
+  }
+
   function savePreview() {
     if (!dragStartOrder || layoutOrder.join('\u0000') === dragStartOrder.join('\u0000')) return;
     saveLayoutOrder(layoutOrder);
@@ -2076,7 +2323,12 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function endDrag(commit = true) {
-    if (commit) savePreview();
+    const sourceKey = dragKey;
+    const target = commit ? mergeTarget : null;
+    if (target) restorePreviewOrder();
+    else if (commit) savePreview();
+    if (mergeTarget?.node) mergeTarget.node.classList.remove('is-merge-target');
+    mergeTarget = null;
     if (pointerDragCleanup) {
       const cleanup = pointerDragCleanup;
       pointerDragCleanup = null;
@@ -2089,6 +2341,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     dragKey = null;
     dragStartOrder = null;
     dragSourceNode = null;
+    if (target) mergeItemsIntoGroup(sourceKey, target.key);
   }
 
   function startDragState(key, node, clientX, clientY) {
@@ -2101,7 +2354,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function beginDrag(event, key, node) {
-    if (!editorOpen || dragKey || resizeState) {
+    if (!editorOpen || dragKey || resizeState || isInnerGroupModule(node)) {
       event.preventDefault();
       return;
     }
@@ -2112,8 +2365,58 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
   }
 
+  function beginTabDrag(event, group, key) {
+    if (dragKey || tabDrag || resizeState) {
+      event.preventDefault();
+      return;
+    }
+    event.stopPropagation();
+    const ui = currentGroups.get(group.id);
+    tabDrag = {
+      groupId: group.id,
+      key,
+      x: Number.isFinite(event.clientX) ? event.clientX : 0,
+      y: Number.isFinite(event.clientY) ? event.clientY : 0,
+      button: event.currentTarget,
+    };
+    event.currentTarget.classList.add('is-dragging');
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', key);
+    }
+    if (!ui) event.preventDefault();
+  }
+
+  function endTabDrag(event, key) {
+    event.stopPropagation();
+    const current = tabDrag;
+    if (!current || current.key !== key) return;
+    tabDrag = null;
+    current.button?.classList.remove('is-dragging');
+    const eventHasPosition = Number.isFinite(event.clientX)
+      && Number.isFinite(event.clientY)
+      && (event.clientX !== 0 || event.clientY !== 0);
+    const x = eventHasPosition ? event.clientX : current.x;
+    const y = eventHasPosition ? event.clientY : current.y;
+    const ui = currentGroups.get(current.groupId);
+    const bar = ui?.node.querySelector('.tab-group__bar');
+    if (!bar) return;
+    const rect = bar.getBoundingClientRect();
+    const insideBar = x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    if (insideBar) return;
+    const currentGroup = groups.find((group) => group.id === current.groupId);
+    if (currentGroup) removeTabFromGroup(currentGroup, key);
+  }
+
   function startPointerDrag(event, key, node) {
-    if (!editorOpen || dragKey || resizeState || event.pointerType === 'mouse' || event.button !== 0) return;
+    if (
+      !editorOpen
+      || dragKey
+      || resizeState
+      || isInnerGroupModule(node)
+      || event.pointerType === 'mouse'
+      || event.button !== 0
+    ) return;
     event.preventDefault();
     startDragState(key, node, event.clientX, event.clientY);
     const pointerId = event.pointerId;
@@ -2155,53 +2458,42 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       startAutoScroll();
       previewAtPoint();
     };
-    const end = (endEvent) => {
+    const finishPointerDrag = (endEvent) => {
       if (endEvent.pointerId !== pointerId) return;
-      endDrag(true);
-    };
-    const cancel = (cancelEvent) => {
-      if (cancelEvent.pointerId !== pointerId) return;
+      dragPointerX = Number.isFinite(endEvent.clientX) ? endEvent.clientX : dragPointerX;
+      dragPointerY = Number.isFinite(endEvent.clientY) ? endEvent.clientY : dragPointerY;
+      previewAtPoint();
       endDrag(true);
     };
     pointerDragCleanup = () => {
       document.removeEventListener('pointermove', move);
-      document.removeEventListener('pointerup', end);
-      document.removeEventListener('pointercancel', cancel);
+      document.removeEventListener('pointerup', finishPointerDrag);
+      document.removeEventListener('pointercancel', finishPointerDrag);
       ghost.remove();
       handle.draggable = handleWasDraggable;
       if (editorOpen) node.draggable = true;
     };
     document.addEventListener('pointermove', move, { passive: false });
-    document.addEventListener('pointerup', end);
-    document.addEventListener('pointercancel', cancel);
+    document.addEventListener('pointerup', finishPointerDrag);
+    document.addEventListener('pointercancel', finishPointerDrag);
   }
 
   function markDrop(event, node, key) {
-    if (!editorOpen || !dragKey || key === dragKey) return;
+    if (!editorOpen || !dragKey || isInnerGroupModule(node)) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     dragPointerX = Number.isFinite(event.clientX) ? event.clientX : dragPointerX;
     dragPointerY = Number.isFinite(event.clientY) ? event.clientY : dragPointerY;
     startAutoScroll();
-    const rect = node.getBoundingClientRect();
-    const isList = node.classList.contains('layout-item');
-    const after = isList
-      ? event.clientX > rect.left + rect.width / 2
-      : event.clientY > rect.top + rect.height / 2;
-    previewReorder(dragKey, key, after);
+    previewAtPoint();
   }
 
   function dropOn(event, node, key) {
-    if (!editorOpen || !dragKey) return;
+    if (!editorOpen || !dragKey || isInnerGroupModule(node)) return;
     event.preventDefault();
-    if (key !== dragKey) {
-      const rect = node.getBoundingClientRect();
-      const isList = node.classList.contains('layout-item');
-      const after = isList
-        ? event.clientX > rect.left + rect.width / 2
-        : event.clientY > rect.top + rect.height / 2;
-      previewReorder(dragKey, key, after);
-    }
+    dragPointerX = Number.isFinite(event.clientX) ? event.clientX : dragPointerX;
+    dragPointerY = Number.isFinite(event.clientY) ? event.clientY : dragPointerY;
+    previewAtPoint();
     endDrag(true);
   }
 
@@ -2224,6 +2516,44 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     const index = layoutOrder.indexOf(key);
     const targetKey = layoutOrder[index + delta];
     if (targetKey) reorderLayout(key, targetKey, delta > 0);
+  }
+
+  function pruneGroupRuntimes() {
+    const ids = new Set(groups.map((group) => group.id));
+    for (const id of [...groupRuntimes.keys()]) {
+      if (!ids.has(id)) groupRuntimes.delete(id);
+    }
+  }
+
+  function removeTabFromGroup(group, key) {
+    if (!group || !key) return false;
+    const result = removeModuleFromGroup(groups, key);
+    if (!result) return false;
+    groups = result.groups;
+    saveTabGroups(groups);
+    pruneGroupRuntimes();
+    if (result.group) resetGroupRuntime(result.group);
+    syncGroupTicker();
+    applyLayout();
+    renderLayoutEditor();
+    announceSaved();
+    return true;
+  }
+
+  function mergeItemsIntoGroup(sourceKey, targetKey) {
+    const result = mergeGroupTarget(groups, targetKey, sourceKey, createGroupId);
+    if (!result) return false;
+    groups = result.groups;
+    layoutOrder = groupTabsAtAnchor(layoutOrder, result.group.tabs);
+    saveTabGroups(groups);
+    saveLayoutOrder(layoutOrder);
+    pruneGroupRuntimes();
+    resetGroupRuntime(result.group);
+    syncGroupTicker();
+    applyLayout();
+    renderLayoutEditor();
+    announceSaved();
+    return true;
   }
 
   function widthLabel(width) {
@@ -2638,68 +2968,320 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
   }
 
+  function clearEditingNode(node) {
+    const handle = node.querySelector(':scope > .module-drag-handle');
+    node.draggable = false;
+    node.classList.remove('module--editing', 'is-dragging');
+    handle?.remove();
+    node.querySelectorAll(':scope > .module-resize-handle').forEach((resizeHandle) => resizeHandle.remove());
+  }
+
+  function bindEditingNode(key, node, { isGroup = false } = {}) {
+    node.draggable = !resizeState || resizeState.key !== key;
+    node.classList.add('module--editing');
+    if (node.dataset.dragBound !== '1') {
+      node.addEventListener('dragstart', (event) => beginDrag(event, key, node));
+      node.addEventListener('dragend', () => endDrag(true));
+      node.addEventListener('dragover', (event) => markDrop(event, node, key));
+      node.addEventListener('drop', (event) => dropOn(event, node, key));
+      node.dataset.dragBound = '1';
+    }
+    if (!node.querySelector(':scope > .module-drag-handle')) {
+      const name = isGroup
+        ? i18n.t('layout.dragTabGroup')
+        : i18n.t('layout.dragHandle', { name: i18n.t(MODULE_BY_KEY.get(key).labelKey) });
+      const nextHandle = el('button', {
+        class: 'module-drag-handle',
+        type: 'button',
+        draggable: true,
+        attrs: {
+          'aria-label': name,
+          'aria-describedby': 'layout-hint',
+          title: name,
+        },
+      }, icon('drag', 'icon'));
+      nextHandle.addEventListener('keydown', (event) => keyboardReorder(event, key));
+      nextHandle.addEventListener(
+        'pointerdown',
+        (event) => startPointerDrag(event, key, node),
+      );
+      node.prepend(nextHandle);
+    }
+    for (const edge of ['right', 'bottom']) {
+      if (!node.querySelector(`:scope > .module-resize-handle--${edge}`)) {
+        node.append(createResizeHandle(key, node, edge));
+      }
+    }
+  }
+
   function syncModuleEditing() {
     body.classList.toggle('layout-editing', editorOpen);
     document.documentElement.classList.toggle('layout-editing', editorOpen);
     for (const [key, node] of Object.entries(currentModules || {})) {
       if (!node) continue;
-      const handle = node.querySelector(':scope > .module-drag-handle');
-      if (!editorOpen) {
-        node.draggable = false;
-        node.classList.remove('module--editing', 'is-dragging');
-        handle?.remove();
-        node.querySelectorAll(':scope > .module-resize-handle').forEach((resizeHandle) => resizeHandle.remove());
+      if (groupForModule(groups, key)) {
+        clearEditingNode(node);
         continue;
       }
-      node.draggable = !resizeState || resizeState.key !== key;
-      node.classList.add('module--editing');
-      if (node.dataset.dragBound !== '1') {
-        node.addEventListener('dragstart', (event) => beginDrag(event, key, node));
-        node.addEventListener('dragend', () => endDrag(true));
-        node.addEventListener('dragover', (event) => markDrop(event, node, key));
-        node.addEventListener('drop', (event) => dropOn(event, node, key));
-        node.dataset.dragBound = '1';
+      if (!editorOpen) {
+        clearEditingNode(node);
+        continue;
       }
-      if (!handle) {
-        const module = MODULE_BY_KEY.get(key);
-        const name = i18n.t(module.labelKey);
-        const nextHandle = el('button', {
-          class: 'module-drag-handle',
-          type: 'button',
-          draggable: true,
-          attrs: {
-            'aria-label': i18n.t('layout.dragHandle', { name }),
-            'aria-describedby': 'layout-hint',
-            title: i18n.t('layout.dragHandle', { name }),
-          },
-        }, icon('drag', 'icon'));
-        nextHandle.addEventListener('keydown', (event) => keyboardReorder(event, key));
-        nextHandle.addEventListener(
-          'pointerdown',
-          (event) => startPointerDrag(event, key, node),
-        );
-        node.prepend(nextHandle);
-      }
-      for (const edge of ['right', 'bottom']) {
-        if (!node.querySelector(`:scope > .module-resize-handle--${edge}`)) {
-          node.append(createResizeHandle(key, node, edge));
-        }
-      }
+      bindEditingNode(key, node);
     }
+    for (const ui of currentGroups.values()) {
+      if (!editorOpen) {
+        clearEditingNode(ui.node);
+        continue;
+      }
+      bindEditingNode(ui.group.tabs[0], ui.node, { isGroup: true });
+    }
+  }
+
+  function onGroupTabKeydown(event, group, key) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const visibleTabs = groupVisibleTabs(group);
+    if (visibleTabs.length < 2) return;
+    const currentIndex = visibleTabs.indexOf(key);
+    let nextIndex = currentIndex;
+    if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = visibleTabs.length - 1;
+    else if (event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + visibleTabs.length) % visibleTabs.length;
+    } else {
+      nextIndex = (currentIndex + 1) % visibleTabs.length;
+    }
+    event.preventDefault();
+    const nextKey = visibleTabs[nextIndex];
+    if (nextKey !== group.active) activateGroupTab(group, nextKey, { focus: true });
+    else currentGroups.get(group.id)?.tabs.get(nextKey)?.focus({ preventScroll: true });
+  }
+
+  function buildGroupNode(group) {
+    const visibleTabs = groupVisibleTabs(group).filter((key) => currentModules?.[key]);
+    if (!visibleTabs.length) return null;
+    if (!visibleTabs.includes(group.active)) {
+      group.active = visibleTabs[0];
+      saveTabGroups(groups);
+    }
+    const anchorKey = group.tabs[0];
+    const anchorModule = MODULE_BY_KEY.get(anchorKey);
+    if (!anchorModule) return null;
+    const runtime = groupRuntime(group);
+    runtime.pauseHover = false;
+    runtime.pauseFocus = false;
+    const activeKey = group.active;
+    const tabId = (key) => `tab-${group.id}-${key}`;
+    const panelId = (key) => `tab-panel-${group.id}-${key}`;
+    const tabButtons = new Map();
+    const tabPanels = new Map();
+    const tablist = el('div', {
+      class: 'tab-group__tabs',
+      attrs: {
+        role: 'tablist',
+        'aria-label': i18n.t('layout.tabGroup'),
+        'aria-orientation': 'horizontal',
+      },
+    });
+    for (const key of visibleTabs) {
+      const tabModule = MODULE_BY_KEY.get(key);
+      if (!tabModule) continue;
+      const selected = key === activeKey;
+      const button = el('button', {
+        type: 'button',
+        class: `tab-group__tab${selected ? ' is-active' : ''}`,
+        id: tabId(key),
+        draggable: true,
+        text: i18n.t(tabModule.labelKey),
+        attrs: {
+          role: 'tab',
+          'aria-controls': panelId(key),
+          'aria-selected': String(selected),
+          tabindex: selected ? '0' : '-1',
+        },
+        dataset: { tabKey: key },
+      });
+      button.addEventListener('click', () => activateGroupTab(group, key));
+      button.addEventListener('keydown', (event) => onGroupTabKeydown(event, group, key));
+      button.addEventListener('dragstart', (event) => beginTabDrag(event, group, key));
+      button.addEventListener('dragend', (event) => endTabDrag(event, key));
+      tabButtons.set(key, button);
+      tablist.append(button);
+    }
+
+    const autoInput = el('input', {
+      type: 'checkbox',
+      id: `tab-group-auto-${group.id}`,
+      checked: group.autoSwitch,
+    });
+    const intervalInput = el('input', {
+      type: 'number',
+      id: `tab-group-interval-${group.id}`,
+      min: 3,
+      max: 300,
+      step: 1,
+      inputMode: 'numeric',
+      value: String(Math.max(1, Math.round(group.intervalMs / 1000))),
+    });
+    const removeButton = el('button', {
+      type: 'button',
+      class: 'button button--ghost tab-group__remove',
+      text: i18n.t('layout.removeFromGroup'),
+    });
+    const menuPanel = el('div', {
+      class: 'tab-group__menu-panel',
+      attrs: { role: 'group', 'aria-label': i18n.t('layout.tabGroupSettings') },
+    },
+      el('label', { class: 'tab-group__field' },
+        autoInput,
+        el('span', { text: i18n.t('layout.autoSwitch') }),
+      ),
+      el('label', { class: 'tab-group__field' },
+        el('span', { text: i18n.t('layout.autoSwitchInterval') }),
+        intervalInput,
+        el('span', { class: 'tab-group__unit', text: i18n.t('layout.seconds') }),
+      ),
+      removeButton,
+    );
+    const menu = el('details', { class: 'tab-group__menu' },
+      el('summary', {
+        class: 'tab-group__menu-trigger',
+        attrs: {
+          'aria-label': i18n.t('layout.tabGroupSettings'),
+          title: i18n.t('layout.tabGroupSettings'),
+        },
+      }, icon('settings', 'icon')),
+      menuPanel,
+    );
+    autoInput.addEventListener('change', () => {
+      group.autoSwitch = autoInput.checked;
+      saveTabGroups(groups);
+      resetGroupRuntime(group);
+      syncGroupTicker();
+      refreshGroupProgress(group);
+    });
+    intervalInput.addEventListener('change', () => {
+      const raw = intervalInput.value.trim();
+      if (!raw || !Number.isFinite(Number(raw))) {
+        intervalInput.value = String(Math.round(group.intervalMs / 1000));
+        return;
+      }
+      const nextMs = clampTabIntervalMs(Number(raw) * 1000);
+      group.intervalMs = nextMs;
+      intervalInput.value = String(Math.round(nextMs / 1000));
+      saveTabGroups(groups);
+      resetGroupRuntime(group);
+      syncGroupTicker();
+      refreshGroupProgress(group);
+    });
+    removeButton.addEventListener('click', () => {
+      menu.open = false;
+      removeTabFromGroup(group, group.active);
+    });
+
+    const progressFill = el('span', { class: 'tab-group__progress-fill' });
+    const progress = el('div', {
+      class: 'tab-group__progress',
+      attrs: {
+        role: 'progressbar',
+        'aria-label': i18n.t('layout.autoSwitchProgress'),
+        'aria-valuemin': '0',
+        'aria-valuemax': '100',
+        'aria-valuenow': '0',
+      },
+    }, progressFill);
+    const panelsHost = el('div', { class: 'tab-group__panels' });
+    for (const key of visibleTabs) {
+      const tabModuleNode = currentModules[key];
+      if (!tabModuleNode) continue;
+      tabModuleNode.classList.add('tab-panel__module');
+      const selected = key === activeKey;
+      const panel = el('div', {
+        class: `tab-panel${selected ? ' is-current' : ''}`,
+        id: panelId(key),
+        attrs: {
+          role: 'tabpanel',
+          'aria-labelledby': tabId(key),
+        },
+      }, tabModuleNode);
+      panel.hidden = !selected;
+      tabPanels.set(key, panel);
+      panelsHost.append(panel);
+    }
+    const node = el('section', {
+      class: `panel module tab-group module--${anchorModule.span}`,
+      dataset: { groupId: group.id, moduleKey: anchorKey },
+    },
+      el('div', { class: 'tab-group__bar' }, tablist, menu),
+      progress,
+      panelsHost,
+    );
+    node.style.viewTransitionName = `module-${anchorKey}`;
+
+    node.addEventListener('pointerenter', () => {
+      runtime.pauseHover = true;
+    });
+    node.addEventListener('pointerleave', () => {
+      runtime.pauseHover = false;
+    });
+    node.addEventListener('focusin', () => {
+      runtime.pauseFocus = true;
+    });
+    node.addEventListener('focusout', (event) => {
+      if (!node.contains(event.relatedTarget)) runtime.pauseFocus = false;
+    });
+
+    currentGroups.set(group.id, {
+      group,
+      node,
+      tabs: tabButtons,
+      panels: tabPanels,
+      progress,
+      progressFill,
+      autoInput,
+      intervalInput,
+      removeButton,
+      visibleTabs,
+    });
+    refreshGroupProgress(group);
+    return node;
   }
 
   function applyLayout() {
     if (!currentModules) return;
+    if (tabDrag) tabDrag = null;
+    currentGroups = new Map();
     body.replaceChildren();
     if (currentWarning) body.append(currentWarning);
+    for (const [key, node] of Object.entries(currentModules)) {
+      if (!node) continue;
+      const module = MODULE_BY_KEY.get(key);
+      if (!module) continue;
+      node.classList.add('module', `module--${module.span}`);
+      node.classList.remove('tab-panel__module');
+      node.dataset.moduleKey = key;
+      node.style.viewTransitionName = `module-${key}`;
+    }
     for (const key of layoutOrder) {
       const node = currentModules[key];
       const module = MODULE_BY_KEY.get(key);
-      if (!node || !module || isModuleHidden(key) || isModuleAutoHidden(key)) continue;
-      node.classList.add('module', `module--${module.span}`);
-      node.dataset.moduleKey = key;
-      node.style.viewTransitionName = `module-${key}`;
+      if (!module) continue;
+      const group = groupForModule(groups, key);
+      if (group) {
+        if (group.tabs[0] !== key) continue;
+        const groupNode = buildGroupNode(group);
+        if (groupNode) body.append(groupNode);
+        continue;
+      }
+      if (!node || isModuleHidden(key) || isModuleAutoHidden(key)) continue;
       body.append(node);
+    }
+    for (const ui of currentGroups.values()) {
+      const runtime = groupRuntimes.get(ui.group.id);
+      if (runtime) {
+        runtime.pauseHover = ui.node.matches(':hover');
+        runtime.pauseFocus = ui.node.contains(document.activeElement);
+      }
     }
     body.classList.toggle('is-fixed', !adaptiveLayout);
     syncModuleEditing();
@@ -2716,14 +3298,18 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     layoutOrder = [...DEFAULT_LAYOUT];
     widthOverrides = {};
     adaptiveLayout = true;
+    groups = [];
     hiddenModules.clear();
     completedModules = {};
     saveLayoutOrder(layoutOrder);
     saveLayoutWidths(widthOverrides);
     saveAdaptiveLayout(adaptiveLayout);
+    saveTabGroups(groups);
     saveHiddenModules(hiddenModules);
     saveCompletedModules(completedModules);
     clearTodoTasksForModules(restored);
+    pruneGroupRuntimes();
+    syncGroupTicker();
     syncAdaptiveButton();
     transitionLayout(() => applyLayout());
     renderLayoutEditor();
@@ -2841,6 +3427,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     endResize(false);
     body.replaceChildren();
     currentModules = null;
+    currentGroups = new Map();
     currentWarning = null;
     if (!currentModel) {
       body.append(currentError ? renderError(i18n, currentError) : renderLoading(i18n));
@@ -2901,8 +3488,20 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (currentModules) applyLayout();
     renderLayoutEditor();
   };
+  const onVisibilityChange = () => {
+    if (document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    for (const runtime of groupRuntimes.values()) runtime.lastTick = now;
+  };
+  const closeTabGroupMenus = (event) => {
+    for (const menu of document.querySelectorAll('.tab-group__menu[open]')) {
+      if (!menu.contains(event.target)) menu.open = false;
+    }
+  };
   window.addEventListener('resize', onResize, { passive: true });
   window.addEventListener('storage', onCompletionStorageChange);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  document.addEventListener('pointerdown', closeTabGroupMenus);
   if (document.fonts?.ready) {
     document.fonts.ready.then(scheduleMasonry).catch(() => {});
   }
@@ -2912,6 +3511,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   renderStatus();
   renderBody();
   refreshWeaponStores();
+  syncGroupTicker();
   completedTimer = window.setInterval(restoreCompletedModules, 60_000);
   return {
     node: page,
@@ -2924,6 +3524,10 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       document.removeEventListener('dragover', onDocumentDragOver);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('storage', onCompletionStorageChange);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('pointerdown', closeTabGroupMenus);
+      if (groupTicker) window.clearInterval(groupTicker);
+      groupTicker = 0;
       if (masonryFrame) cancelAnimationFrame(masonryFrame);
       masonryFrame = 0;
       if (completedTimer) window.clearInterval(completedTimer);
