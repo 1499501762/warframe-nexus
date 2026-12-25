@@ -64,12 +64,33 @@ export function parseCodaWikitext(wikitext, now = Date.now()) {
   return { batch, offers: validateOffers(parseValenceRows(table), 'Coda') };
 }
 
-async function fetchWikitext(page, { fetchImpl, timeoutMs }) {
+function extractContentAndRevision(payload, pageTitle) {
+  const pages = payload?.query?.pages;
+  if (!Array.isArray(pages) || pages.length === 0) {
+    throw new Error('Wiki response did not contain page revisions');
+  }
+  const expectedTitle = pageTitle.replaceAll('_', ' ');
+  const page = pages.find((entry) => entry?.title === expectedTitle) || pages[0];
+  const revision = page?.revisions?.[0];
+  const content = revision?.slots?.main?.content ?? revision?.slots?.main?.['*'];
+  if (typeof content !== 'string') {
+    throw new Error('Wiki response did not contain page wikitext');
+  }
+  const revisionAtMs = Date.parse(revision.timestamp);
+  return {
+    wikitext: content,
+    revisionAtMs: Number.isFinite(revisionAtMs) ? revisionAtMs : null,
+  };
+}
+
+async function fetchWikitextWithRevision(page, { fetchImpl, timeoutMs }) {
   const url = new URL(WIKI_API_URL);
   url.search = new URLSearchParams({
-    action: 'parse',
-    page,
-    prop: 'wikitext',
+    action: 'query',
+    prop: 'revisions',
+    rvprop: 'content|timestamp',
+    rvslots: 'main',
+    titles: page,
     format: 'json',
     formatversion: '2',
   });
@@ -87,29 +108,54 @@ async function fetchWikitext(page, { fetchImpl, timeoutMs }) {
   } catch {
     throw new Error(`Wiki ${page} returned non-JSON content`);
   }
-  return extractWikitext(payload);
+  return extractContentAndRevision(payload, page);
 }
 
-export async function fetchWikiWeaponStores({ fetchImpl = globalThis.fetch, now = Date.now(), timeoutMs = 20_000 } = {}) {
+/**
+ * Fetch one original wiki-backed store source. The revision timestamp is kept
+ * so the caller can tell whether a fallback page was actually updated for the
+ * current four-day rotation.
+ */
+export async function fetchWikiWeaponStore(scope, {
+  fetchImpl = globalThis.fetch,
+  now = Date.now(),
+  timeoutMs = 20_000,
+} = {}) {
+  if (typeof fetchImpl !== 'function') throw new Error('Fetch is not available');
+  if (!WIKI_PAGES[scope]) throw new RangeError(`Unknown weapon store: ${scope}`);
+  const timestamp = now instanceof Date ? now.getTime() : Number(now);
+  const { wikitext, revisionAtMs } = await fetchWikitextWithRevision(WIKI_PAGES[scope], {
+    fetchImpl,
+    timeoutMs,
+  });
+  if (scope === 'tenet') {
+    return {
+      offers: parseTenetWikitext(wikitext),
+      resetsAt: nextWeaponStoreReset('tenet', timestamp).toISOString(),
+      revisionAtMs,
+    };
+  }
+  const { batch, offers } = parseCodaWikitext(wikitext, timestamp);
+  return {
+    batch,
+    offers,
+    resetsAt: nextWeaponStoreReset('coda', timestamp).toISOString(),
+    revisionAtMs,
+  };
+}
+
+export async function fetchWikiWeaponStores({
+  fetchImpl = globalThis.fetch,
+  now = Date.now(),
+  timeoutMs = 20_000,
+} = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('Fetch is not available');
   const timestamp = now instanceof Date ? now.getTime() : Number(now);
-  const [tenetSource, codaSource] = await Promise.all([
-    fetchWikitext(WIKI_PAGES.tenet, { fetchImpl, timeoutMs }),
-    fetchWikitext(WIKI_PAGES.coda, { fetchImpl, timeoutMs }),
+  const [tenet, coda] = await Promise.all([
+    fetchWikiWeaponStore('tenet', { fetchImpl, now: timestamp, timeoutMs }),
+    fetchWikiWeaponStore('coda', { fetchImpl, now: timestamp, timeoutMs }),
   ]);
-  const tenetOffers = parseTenetWikitext(tenetSource);
-  const { batch, offers: codaOffers } = parseCodaWikitext(codaSource, timestamp);
-  return {
-    tenet: {
-      offers: tenetOffers,
-      resetsAt: nextWeaponStoreReset('tenet', timestamp).toISOString(),
-    },
-    coda: {
-      batch,
-      offers: codaOffers,
-      resetsAt: nextWeaponStoreReset('coda', timestamp).toISOString(),
-    },
-  };
+  return { tenet, coda };
 }
 
 export function bundledWeaponStores(now = Date.now()) {

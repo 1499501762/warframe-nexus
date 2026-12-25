@@ -28,7 +28,7 @@ English | [中文](README.zh.md)
 
 - **Minimal home page**: centered title, social links, and square tool cards linking to every available page.
 - **To-do list**: daily, weekly, and limited tasks with reset countdowns, including Catulast's weekly shop and other limited vendors; completed and hidden items persist locally, new task cycles restore automatically, and hidden items can be reviewed and restored. Completing a task also temporarily completes its matching Worldstate module, and completing a module marks its matching tasks done; modules mapped to multiple tasks are hidden only once all of them are complete.
-- **Worldstate**: world cycle timers, daily and weekly reset countdowns, Darvo's Deal, Void Trader, Nightwave, arbitration, alerts, invasions, current events, Sortie, Archon Hunt, The Circuit (normal Warframes and Steel Path Incarnon weapons), the Steel Path weekly shop and daily incursions, Deep and Temporal Archimedea, Sentient Anomalies, and three fissure modules. Seven bounty modules cover Cetus, Fortuna, the Necralisk, Zariman, Sanctum Anatomica, Höllvania, and Fornax with localized objectives, enemy factions, mission types, allies, and refresh countdowns. Event cards show the event name, remaining time, and progress bar. Tenet Weapons and Coda Weapons modules show the current Ergo Glast and Eleanor offers with colored element icons, localized weapon and element names, valence percentages, and locally calculated four-day refresh countdowns. When the Render service is reachable, those offers refresh through `/api/weapon-stores`; the bundled snapshot remains the fallback.
+- **Worldstate**: world cycle timers, daily and weekly reset countdowns, Darvo's Deal, Void Trader, Nightwave, arbitration, alerts, invasions, current events, Sortie, Archon Hunt, The Circuit (normal Warframes and Steel Path Incarnon weapons), the Steel Path weekly shop and daily incursions, Deep and Temporal Archimedea, Sentient Anomalies, and three fissure modules. Seven bounty modules cover Cetus, Fortuna, the Necralisk, Zariman, Sanctum Anatomica, Höllvania, and Fornax with localized objectives, enemy factions, mission types, allies, and refresh countdowns. Event cards show the event name, remaining time, and progress bar. Tenet Weapons and Coda Weapons modules show the current Ergo Glast and Eleanor offers with colored element icons, localized weapon and element names, valence percentages, and locally calculated four-day refresh countdowns. When the API is reachable, `/api/weapon-stores` prefers the project's public vendor-rotation dataset. If a rotation expiry has passed, the server tries again after one minute, then every 90 seconds up to three more times, before falling back to the Warframe Wiki source (a failed preferred-source request falls back immediately). The module is explicitly labeled as expired while its rotation data is expired and refresh attempts are still running, and remains labeled if the fallback cannot confirm newer data; the label clears once a valid refreshed rotation is received. The bundled snapshot is the final fallback.
 - **Global and China servers**: a capsule switch beside the Worldstate title loads the international feed or the China Tencent feed; the choice is saved locally.
 - **Arbitration schedule**: current and next arbitration, a local-time grouped schedule, 1/3/7/30/90-day views, mission-type and enemy-faction filters, and inline type/faction badges.
 - **Riven calculator**: normal and spliced stat ranges by weapon type, Riven Mod rank, and stat count, with the fixed 1.20x disposition; the analysis follows the actual selected positive and negative stats. Upload or paste a Riven screenshot for local Tesseract OCR, then edit the detected weapon, attributes, and values before analysis. OCR needs an HTTP-served page because Tesseract uses Worker/WASM assets; use `npm start` or the deployed site. The analysis mode also shows the matching stat tables below, while the separate **Query attribute values** view can inspect any rank and attribute setup without changing the analysis. The **Riven trade data** view reads DE's weekly Riven market dataset and provides search, weapon-type, companion-weapon grouping, reroll-state, sorting, sample heat, and average/median/min/max platinum prices.
@@ -183,6 +183,7 @@ api.warframe.com/cdn/worldState.php
 - GitHub Pages is static, so it reads `docs/data/worldstate.json` unless an external API is configured.
 - The arbitration timetable is a bundled hourly CSV plus generated display metadata; it is not a third-party API.
 - The `/api/worldstate` endpoint uses a configurable CORS allowlist. `fresh=1` is rate-limited, shares the in-flight request, and enters a failure cooldown when the upstream is unavailable.
+- The Tenet/Coda weapon modules use `/api/weapon-stores`. The server prefers the public vendor-rotation dataset, applies the expiry retry schedule, and falls back to the Warframe Wiki's `Tenet_Weapons` and `Coda_Weapons` pages; unresolved stale data is labeled expired.
 - `region=global` reads the DE feed; `region=cn` reads the Tencent feed. Pages builds both `worldstate.json` and `worldstate-cn.json` when the upstreams are reachable.
 
 ## Security and limitations
@@ -226,9 +227,12 @@ The web version stores language, theme, layout, to-do state, and data caches loc
 
 ```text
 warframe-nexus/
-  server.mjs                 Static server + official worldstate proxy
+  server.mjs                 Static server + worldstate/weapon-store proxy
   render.yaml                Render Web Service blueprint
   src/official.mjs           Official fetch, parse, and request guard
+  src/vendor-rotation.mjs    Preferred vendor-rotation dataset fetch and validation
+  src/wiki-weapon-stores.mjs Fallback Warframe Wiki weapon-store source
+  src/weapon-store-service.mjs  Weapon-store expiry retries, fallback, and stale state
   public/
     index.html
     manifest.json            Installable web app manifest

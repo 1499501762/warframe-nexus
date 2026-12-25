@@ -53,24 +53,40 @@ test('wiki parsing rejects unknown elements and invalid percentages', () => {
   assert.throws(() => parseCodaWikitext(codaText.replace('Coda Tysis', 'Coda Bubonico'), now), /Invalid Coda weapon name/);
 });
 
-test('wiki fetch uses both MediaWiki parse requests and calculates local resets', async () => {
+test('wiki fetch uses MediaWiki revision queries and calculates local resets', async () => {
   const calls = [];
+  const timestamps = {
+    Tenet_Weapons: '2026-12-25T00:09:45Z',
+    Coda_Weapons: '2026-12-22T00:16:25Z',
+  };
   const fetchImpl = async (url) => {
     calls.push(String(url));
-    const page = new URL(url).searchParams.get('page');
+    const page = new URL(url).searchParams.get('titles');
     return {
       ok: true,
       status: 200,
-      json: async () => ({ parse: { wikitext: page === 'Tenet_Weapons' ? tenetText : codaText } }),
+      json: async () => ({
+        query: {
+          pages: [{
+            title: page.replaceAll('_', ' '),
+            revisions: [{
+              timestamp: timestamps[page],
+              slots: { main: { content: page === 'Tenet_Weapons' ? tenetText : codaText } },
+            }],
+          }],
+        },
+      }),
     };
   };
   const data = await fetchWikiWeaponStores({ fetchImpl, now });
   assert.equal(calls.length, 2);
-  assert.ok(calls.some((url) => url.includes('page=Tenet_Weapons')));
-  assert.ok(calls.some((url) => url.includes('page=Coda_Weapons')));
+  assert.ok(calls.some((url) => url.includes('titles=Tenet_Weapons')));
+  assert.ok(calls.some((url) => url.includes('titles=Coda_Weapons')));
   assert.equal(data.tenet.resetsAt, '2026-12-29T00:00:00.000Z');
   assert.equal(data.coda.resetsAt, '2026-12-26T00:00:00.000Z');
   assert.equal(data.coda.batch, 'B');
+  assert.equal(data.tenet.revisionAtMs, Date.parse(timestamps.Tenet_Weapons));
+  assert.equal(data.coda.revisionAtMs, Date.parse(timestamps.Coda_Weapons));
 });
 
 test('bundled fallback returns local reset times without wiki state', () => {

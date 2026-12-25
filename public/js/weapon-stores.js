@@ -1,10 +1,12 @@
 /**
- * Current weapon-store offers from the English Warframe Wiki pages
- * "Tenet Weapons" and "Coda Weapons".
+ * Current weapon-store offers and rotation helpers.
  *
- * The valence-bonus tables are player-reported snapshots. Values below were
- * observed on 2026-12-25; reset times are calculated locally from the wiki's
- * rotation epochs rather than read from the wiki at runtime.
+ * The bundled offers mirror the vendor rotation dataset published at
+ * https://1499501762.github.io/warframe-vendor-rotation-public/api/vendor/
+ * and are used as the final fallback when the server API is unavailable.
+ * The server prefers that dataset and falls back to the Warframe Wiki source
+ * when it cannot confirm a newer rotation. Reset times are calculated locally
+ * from the four-day UTC rotation epochs.
  */
 
 export const WEAPON_STORE_ROTATION_MS = 4 * 24 * 60 * 60 * 1000;
@@ -42,6 +44,7 @@ export const WEAPON_NAME_ZH = Object.freeze({
   'Coda Synapse': '终幕·突触生化枪',
   'Coda Tysis': '终幕·啐沫者',
   'Coda Motovore': '终幕·噬轮',
+  'Dual Coda Torxica': '终幕·孢蚀双枪',
 });
 
 export const WEAPON_STORES = Object.freeze({
@@ -51,7 +54,7 @@ export const WEAPON_STORES = Object.freeze({
     snapshot: '2026-12-25',
     offers: Object.freeze([
       Object.freeze({ en: 'Tenet Ferrox', zh: '信条·铁晶磁轨炮', element: 'Heat', bonus: 31 }),
-      Object.freeze({ en: 'Tenet Grigori', zh: '信条·格里高利', element: 'Magnetic', bonus: 31.9 }),
+      Object.freeze({ en: 'Tenet Grigori', zh: '信条·格里高利', element: 'Magnetic', bonus: 39.1 }),
       Object.freeze({ en: 'Tenet Livia', zh: '信条·莉薇娅', element: 'Electricity', bonus: 26 }),
       Object.freeze({ en: 'Tenet Exec', zh: '信条·枢密', element: 'Radiation', bonus: 32.7 }),
       Object.freeze({ en: 'Tenet Agendus', zh: '信条·集议', element: 'Toxin', bonus: 25 }),
@@ -100,7 +103,7 @@ function validOffers(offers) {
   ));
 }
 
-/** Fetch the latest Wiki-derived store data through the Render service. */
+/** Fetch the latest server-resolved store data (preferred dataset, then Wiki fallback). */
 export async function fetchRemoteWeaponStores({ fetchImpl = globalThis.fetch, timeoutMs = 30_000 } = {}) {
   const desktop = globalThis.wfNexusDesktop;
   if (typeof desktop?.fetchWeaponStores === 'function') {
