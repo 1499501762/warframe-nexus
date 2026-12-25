@@ -59,6 +59,15 @@ import {
   removeModuleFromGroup,
 } from '../layout-groups.js';
 import {
+  horizontalGroupFor,
+  insertBesideInHorizontalGroups,
+  moveKeyBesideTarget,
+  moveKeyRelativeToBlock,
+  normalizeHorizontalGroups,
+  packRowGroups,
+  removeFromHorizontalGroups,
+} from '../layout-rows.js';
+import {
   MAX_MODULE_HEIGHT,
   MIN_MODULE_HEIGHT,
   modulePageState,
@@ -72,6 +81,7 @@ const HEIGHT_KEY = 'wf-nexus-worldstate-heights';
 const ADAPTIVE_KEY = 'wf-nexus-worldstate-adaptive';
 const HIDDEN_KEY = 'wf-nexus-worldstate-hidden';
 const GROUPS_KEY = 'wf-nexus-worldstate-groups';
+const ROW_GROUPS_KEY = 'wf-nexus-worldstate-layout-rows';
 const COMPLETED_KEY = WORLDSTATE_COMPLETED_KEY;
 const LAYOUT_VERSION_KEY = 'wf-nexus-worldstate-layout-version';
 const LAYOUT_VERSION = '13';
@@ -289,6 +299,7 @@ function loadLayoutOrder() {
     );
     if (version !== LAYOUT_VERSION && isKnownDefault) {
       localStorage.removeItem(WIDTH_KEY);
+      localStorage.removeItem(ROW_GROUPS_KEY);
       const next = [...DEFAULT_LAYOUT];
       saveLayoutOrder(next);
       return next;
@@ -299,6 +310,11 @@ function loadLayoutOrder() {
     saveLayoutOrder(valid);
     return valid;
   } catch {
+    try {
+      localStorage.removeItem(ROW_GROUPS_KEY);
+    } catch {
+      // Storage may be unavailable.
+    }
     saveLayoutOrder([...DEFAULT_LAYOUT]);
     return [...DEFAULT_LAYOUT];
   }
@@ -362,6 +378,26 @@ function loadTabGroups() {
 function saveTabGroups(groups) {
   try {
     localStorage.setItem(GROUPS_KEY, JSON.stringify(groups));
+  } catch {
+    // Storage may be unavailable (private mode / file:// restrictions).
+  }
+}
+
+function loadHorizontalGroups() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(ROW_GROUPS_KEY) || '[]');
+    const groups = normalizeHorizontalGroups(parsed, MODULE_BY_KEY.keys());
+    saveHorizontalGroups(groups);
+    return groups;
+  } catch {
+    saveHorizontalGroups([]);
+    return [];
+  }
+}
+
+function saveHorizontalGroups(groups) {
+  try {
+    localStorage.setItem(ROW_GROUPS_KEY, JSON.stringify(groups));
   } catch {
     // Storage may be unavailable (private mode / file:// restrictions).
   }
@@ -1650,6 +1686,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let hiddenModules = loadHiddenModules();
   let completedModules = loadCompletedModules();
   let groups = loadTabGroups();
+  let horizontalGroups = loadHorizontalGroups();
   let currentGroups = new Map();
   const groupRuntimes = new Map();
   let groupSequence = 0;
@@ -2164,6 +2201,36 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     return Boolean(node?.closest?.('.tab-group') && !node.classList.contains('tab-group'));
   }
 
+  function isTopLevelLayoutKey(key) {
+    const group = groupForModule(groups, key);
+    return !group || group.tabs[0] === key;
+  }
+
+  function sanitizeHorizontalGroups(persist = false) {
+    let next = normalizeHorizontalGroups(horizontalGroups, MODULE_BY_KEY.keys())
+      .map((group) => group.filter((key) => isTopLevelLayoutKey(key)))
+      .filter((group) => group.length >= 2);
+    const topOrder = layoutOrder.filter((key) => (
+      MODULE_BY_KEY.has(key) && isTopLevelLayoutKey(key)
+    ));
+    next = next.filter((group) => {
+      const positions = group.map((key) => topOrder.indexOf(key));
+      if (positions.some((position) => position < 0)) return false;
+      if (!positions.every((position, index) => index === 0 || position > positions[index - 1])) {
+        return false;
+      }
+      return positions.every((position, index) => (
+        index === 0 || position === positions[index - 1] + 1
+      ));
+    });
+    const changed = JSON.stringify(next) !== JSON.stringify(horizontalGroups);
+    if (changed) {
+      horizontalGroups = next;
+      if (persist) saveHorizontalGroups(horizontalGroups);
+    }
+    return changed;
+  }
+
   function currentSlotNodes() {
     const nodes = new Map();
     for (const node of body.children) {
@@ -2211,17 +2278,55 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     return true;
   }
 
-  function isMergeZone(info) {
-    if (!info || info.isList) return false;
-    const rect = info.node.getBoundingClientRect();
-    const style = getComputedStyle(info.node);
+  function edgeInsetsFor(node) {
+    const style = getComputedStyle(node);
     const px = (value) => Number.parseFloat(value) || 0;
-    return isCenterZonePoint(rect, dragPointerX, dragPointerY, {
+    return {
       top: px(style.borderTopWidth) + px(style.paddingTop),
       right: px(style.borderRightWidth) + px(style.paddingRight),
       bottom: px(style.borderBottomWidth) + px(style.paddingBottom),
       left: px(style.borderLeftWidth) + px(style.paddingLeft),
-    });
+    };
+  }
+
+  function isMergeZone(info) {
+    if (!info || info.isList) return false;
+    const rect = info.node.getBoundingClientRect();
+    return isCenterZonePoint(rect, dragPointerX, dragPointerY, edgeInsetsFor(info.node));
+  }
+
+  function neighborSideFor(info) {
+    if (info.isList) {
+      const rect = info.node.getBoundingClientRect();
+      return dragPointerX > rect.left + rect.width / 2 ? 'after' : 'before';
+    }
+    const rect = info.node.getBoundingClientRect();
+    const insets = edgeInsetsFor(info.node);
+    const distances = {
+      top: dragPointerY - rect.top,
+      right: rect.right - dragPointerX,
+      bottom: rect.bottom - dragPointerY,
+      left: dragPointerX - rect.left,
+    };
+    let side = null;
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const candidate of ['top', 'right', 'bottom', 'left']) {
+      const distance = distances[candidate];
+      if (distance >= 0 && distance <= insets[candidate] + 0.5 && distance < nearest) {
+        side = candidate;
+        nearest = distance;
+      }
+    }
+    if (side) return side;
+    nearest = Number.POSITIVE_INFINITY;
+    for (const candidate of ['top', 'right', 'bottom', 'left']) {
+      const distance = distances[candidate];
+      if (distance < nearest) {
+        side = candidate;
+        nearest = distance;
+      }
+    }
+    return side || 'bottom';
   }
 
   function clearMergeCandidate() {
@@ -2287,23 +2392,16 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
 
   function clearReorderCandidate() {
     reorderCandidate?.node.classList.remove('is-reorder-candidate');
-    reorderCandidate?.node.removeAttribute('data-reorder-after');
+    reorderCandidate?.node.removeAttribute('data-reorder-side');
     reorderCandidate = null;
   }
 
-  function reorderAfterFor(info) {
-    const rect = info.node.getBoundingClientRect();
-    return info.isList
-      ? dragPointerX > rect.left + rect.width / 2
-      : dragPointerY > rect.top + rect.height / 2;
-  }
-
-  function startReorderCandidate(info, after) {
+  function startReorderCandidate(info, side) {
     if (
       reorderCandidate
       && reorderCandidate.key === info.key
       && reorderCandidate.node === info.node
-      && reorderCandidate.after === after
+      && reorderCandidate.side === side
     ) {
       return;
     }
@@ -2311,10 +2409,11 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     reorderCandidate = {
       key: info.key,
       node: info.node,
-      after,
+      side,
+      isList: info.isList,
     };
     info.node.classList.add('is-reorder-candidate');
-    info.node.dataset.reorderAfter = after ? 'true' : 'false';
+    info.node.dataset.reorderSide = side;
   }
 
   function previewAtPoint() {
@@ -2340,7 +2439,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       clearReorderCandidate();
       return;
     }
-    startReorderCandidate(info, reorderAfterFor(info));
+    startReorderCandidate(info, neighborSideFor(info));
   }
 
   function autoScrollStep() {
@@ -2471,6 +2570,63 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     announceSaved();
   }
 
+  function persistLayoutState() {
+    sanitizeHorizontalGroups();
+    saveLayoutOrder(layoutOrder);
+    saveHorizontalGroups(horizontalGroups);
+  }
+
+  function commitLayoutChange({ focusKey = null } = {}) {
+    persistLayoutState();
+    applyLayout();
+    renderLayoutEditor();
+    announceSaved();
+    if (focusKey) {
+      const item = layoutList.querySelector(`[data-layout-key="${focusKey}"]`);
+      requestAnimationFrame(() => item?.focus({ preventScroll: true }));
+    }
+  }
+
+  function commitReorderCandidate(sourceKey, candidate) {
+    if (!candidate) return false;
+    if (candidate.isList) {
+      horizontalGroups = removeFromHorizontalGroups(horizontalGroups, sourceKey);
+      const direction = candidate.side === 'before' ? 'before' : 'after';
+      layoutOrder = moveKeyRelativeToBlock(
+        layoutOrder,
+        sourceKey,
+        candidate.key,
+        direction,
+        horizontalGroups,
+      );
+    } else if (candidate.side === 'left' || candidate.side === 'right') {
+      horizontalGroups = insertBesideInHorizontalGroups(
+        horizontalGroups,
+        sourceKey,
+        candidate.key,
+        candidate.side,
+      );
+      layoutOrder = moveKeyBesideTarget(
+        layoutOrder,
+        sourceKey,
+        candidate.key,
+        candidate.side,
+      );
+    } else {
+      horizontalGroups = removeFromHorizontalGroups(horizontalGroups, sourceKey);
+      const direction = candidate.side === 'top' ? 'before' : 'after';
+      layoutOrder = moveKeyRelativeToBlock(
+        layoutOrder,
+        sourceKey,
+        candidate.key,
+        direction,
+        horizontalGroups,
+      );
+    }
+    commitLayoutChange();
+    return true;
+  }
+
   function endDrag(commit = true) {
     if (!dragKey) return;
     const sourceKey = dragKey;
@@ -2479,10 +2635,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     clearMergeCandidate();
     clearReorderCandidate();
     if (target) restorePreviewOrder();
-    else if (reorder) {
-      previewReorder(sourceKey, reorder.key, reorder.after);
-      savePreview();
-    } else if (commit) savePreview();
+    else if (reorder) commitReorderCandidate(sourceKey, reorder);
+    else if (commit) savePreview();
     if (mergeTarget?.node) mergeTarget.node.classList.remove('is-merge-target');
     mergeTarget = null;
     if (pointerDragCleanup) {
@@ -2755,15 +2909,26 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function reorderLayout(sourceKey, targetKey, after) {
-    const next = orderWithMove(sourceKey, targetKey, after);
-    if (!next || next.join('\u0000') === layoutOrder.join('\u0000')) return;
+    const previousOrder = layoutOrder;
+    const previousGroups = horizontalGroups;
+    horizontalGroups = removeFromHorizontalGroups(horizontalGroups, sourceKey);
+    const next = moveKeyRelativeToBlock(
+      layoutOrder,
+      sourceKey,
+      targetKey,
+      after ? 'after' : 'before',
+      horizontalGroups,
+    );
+    if (
+      next.join('\u0000') === layoutOrder.join('\u0000')
+      && JSON.stringify(horizontalGroups) === JSON.stringify(previousGroups)
+    ) {
+      layoutOrder = previousOrder;
+      horizontalGroups = previousGroups;
+      return;
+    }
     layoutOrder = next;
-    saveLayoutOrder(layoutOrder);
-    applyLayout();
-    renderLayoutEditor();
-    announceSaved();
-    const item = layoutList.querySelector(`[data-layout-key="${sourceKey}"]`);
-    requestAnimationFrame(() => item?.focus({ preventScroll: true }));
+    commitLayoutChange({ focusKey: sourceKey });
   }
 
   function keyboardReorder(event, key) {
@@ -2787,7 +2952,9 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     const result = removeModuleFromGroup(groups, key);
     if (!result) return false;
     groups = result.groups;
+    sanitizeHorizontalGroups();
     saveTabGroups(groups);
+    saveHorizontalGroups(horizontalGroups);
     pruneGroupRuntimes();
     if (result.group) resetGroupRuntime(result.group);
     syncGroupTicker();
@@ -2802,14 +2969,12 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (!result) return false;
     groups = result.groups;
     layoutOrder = groupTabsAtAnchor(layoutOrder, result.group.tabs);
+    sanitizeHorizontalGroups();
     saveTabGroups(groups);
-    saveLayoutOrder(layoutOrder);
     pruneGroupRuntimes();
     resetGroupRuntime(result.group);
     syncGroupTicker();
-    applyLayout();
-    renderLayoutEditor();
-    announceSaved();
+    commitLayoutChange();
     return true;
   }
 
@@ -3451,22 +3616,84 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
   }
 
-  function applyStandardLayout() {
-    if (!currentModules || !body.isConnected) return;
-    headingMetricCache.clear();
-    const computed = getComputedStyle(body);
-    const columns = `${computed.gridTemplateColumns}`.split(' ').filter(Boolean).length || 12;
-    for (const item of body.children) {
+  function layoutBlocksFromBody() {
+    const items = [...body.children].filter((node) => (
+      node.classList.contains('module') || node.classList.contains('inline-warning')
+    ));
+    const nodesByKey = new Map();
+    for (const item of items) {
+      if (!item.classList.contains('module')) continue;
       const key = item.dataset.moduleKey;
-      const module = key ? MODULE_BY_KEY.get(key) : null;
-      if (!module) {
-        item.style.gridColumn = '1 / -1';
-        item.style.gridRow = '';
+      if (key) nodesByKey.set(key, item);
+    }
+    const blocks = [];
+    const seenGroups = new Set();
+    for (const item of items) {
+      const key = item.dataset.moduleKey;
+      const group = key ? horizontalGroupFor(horizontalGroups, key) : null;
+      if (!group) {
+        blocks.push({ group: null, nodes: [item] });
         continue;
       }
-      item.style.gridColumn = `span ${fixedModuleWidth(module, columns)}`;
+      if (seenGroups.has(group)) continue;
+      seenGroups.add(group);
+      const nodes = group
+        .map((memberKey) => nodesByKey.get(memberKey))
+        .filter(Boolean);
+      if (nodes.length) blocks.push({ group, nodes });
+    }
+    return blocks;
+  }
+
+  function layoutNodeWidth(node, columns) {
+    const key = node.dataset.moduleKey;
+    const module = key ? MODULE_BY_KEY.get(key) : null;
+    return module ? fixedModuleWidth(module, columns) : columns;
+  }
+
+  function measureLayoutHeight(node, width) {
+    node.style.gridColumn = `1 / span ${width}`;
+    node.style.gridRow = '';
+    adaptModuleHeading(node);
+    return node.getBoundingClientRect().height;
+  }
+
+  function applyStandardLayout() {
+    if (!currentModules || !body.isConnected) return;
+    const blocks = layoutBlocksFromBody();
+    if (!blocks.length) return;
+    headingMetricCache.clear();
+    const items = blocks.flatMap((block) => block.nodes);
+    for (const item of items) {
+      item.style.gridColumn = '';
       item.style.gridRow = '';
-      adaptModuleHeading(item);
+    }
+    const columns = bodyGridColumns();
+    const plans = blocks.map((block) => {
+      const entries = block.nodes.map((node) => ({
+        node,
+        width: layoutNodeWidth(node, columns),
+      }));
+      return { packed: packRowGroups(entries, columns) };
+    });
+    let x = 0;
+    let bandStart = 0;
+    let bandRows = 0;
+    for (const { packed } of plans) {
+      if (x > 0 && x + packed.width > columns) {
+        bandStart += bandRows;
+        x = 0;
+        bandRows = 0;
+      }
+      for (const [rowIndex, row] of packed.rows.entries()) {
+        for (const entry of row.items) {
+          entry.node.style.gridColumn = `${x + entry.column + 1} / span ${entry.width}`;
+          entry.node.style.gridRow = `${bandStart + rowIndex + 1} / span 1`;
+          adaptModuleHeading(entry.node);
+        }
+      }
+      bandRows = Math.max(bandRows, packed.rows.length);
+      x += packed.width;
     }
   }
 
@@ -3488,62 +3715,79 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
    */
   function applyMasonry() {
     if (!currentModules || !body.isConnected) return;
-    const items = [...body.children].filter((node) => (
-      node.classList.contains('module') || node.classList.contains('inline-warning')
-    ));
-    if (!items.length) return;
+    const blocks = layoutBlocksFromBody();
+    if (!blocks.length) return;
     headingMetricCache.clear();
-
-    // Clear inline placement so each item is measured at its natural width.
+    const items = blocks.flatMap((block) => block.nodes);
     for (const item of items) {
       item.style.gridColumn = '';
       item.style.gridRow = '';
     }
 
     const computed = getComputedStyle(body);
-    const columns = `${computed.gridTemplateColumns}`.split(' ').filter(Boolean).length || 12;
+    const columns = bodyGridColumns();
     // The masonry grid uses 1px rows and no row gap. Spacing is added to each
     // item's row span instead, so a module never gains an arbitrary extra gap
     // from rounding its height up to a coarse row track.
     const rowGap = Number.parseFloat(computed.columnGap) || 16;
     const heights = Array(columns).fill(0);
 
-    // Measure each candidate width for flexible modules. The height can change
-    // when a module becomes narrower, so every width needs its own row span.
-    const measurements = items.map((item) => {
-      const moduleKey = item.dataset.moduleKey;
+    const plans = blocks.map((block) => {
+      const grouped = Boolean(block.group && block.nodes.length > 1);
+      if (grouped) {
+        const entries = block.nodes.map((node) => ({
+          node,
+          key: node.dataset.moduleKey,
+          width: layoutNodeWidth(node, columns),
+        }));
+        const packed = packRowGroups(entries, columns);
+        for (const row of packed.rows) {
+          for (const entry of row.items) {
+            entry.height = measureLayoutHeight(entry.node, entry.width);
+          }
+          row.height = Math.max(...row.items.map((entry) => entry.height));
+          row.units = Math.max(1, Math.ceil((row.height + rowGap) / MASONRY_ROW_HEIGHT));
+        }
+        const units = packed.rows.reduce((sum, row) => sum + row.units, 0);
+        return {
+          block,
+          grouped: true,
+          preferred: packed.width,
+          candidates: [{ width: packed.width, units, packed }],
+        };
+      }
+      const node = block.nodes[0];
+      const moduleKey = node.dataset.moduleKey;
       const module = moduleKey ? MODULE_BY_KEY.get(moduleKey) : null;
       const widths = module ? widthCandidates(module, columns) : [columns];
       const candidates = widths.map((width) => {
-        item.style.gridColumn = `1 / span ${width}`;
-        item.style.gridRow = '';
-        // Adapt the heading for this width before measuring, so the row span
-        // matches the arrangement the module ends up in.
-        adaptModuleHeading(item);
-        const height = item.getBoundingClientRect().height;
+        const height = measureLayoutHeight(node, width);
         return {
           width,
           units: Math.max(1, Math.ceil((height + rowGap) / MASONRY_ROW_HEIGHT)),
         };
       });
-      item.style.gridColumn = '';
-      item.style.gridRow = '';
       const preferred = module
         ? Math.max(1, Math.round((columns * module.preferred) / 12))
         : columns;
-      return { item, candidates, preferred };
+      return {
+        block,
+        grouped: false,
+        candidates,
+        preferred,
+      };
     });
 
-    for (const { item, candidates, preferred } of measurements) {
+    for (const plan of plans) {
       let best = null;
-      for (const candidate of candidates) {
+      for (const candidate of plan.candidates) {
         for (let column = 0; column <= columns - candidate.width; column += 1) {
           let row = 0;
           for (let offset = 0; offset < candidate.width; offset += 1) {
             row = Math.max(row, heights[column + offset]);
           }
-          const distance = Math.abs(candidate.width - preferred);
-          const bestDistance = best ? Math.abs(best.width - preferred) : Number.POSITIVE_INFINITY;
+          const distance = Math.abs(candidate.width - plan.preferred);
+          const bestDistance = best ? Math.abs(best.width - plan.preferred) : Number.POSITIVE_INFINITY;
           if (!best
             || row < best.row
             || (row === best.row && distance < bestDistance)
@@ -3553,11 +3797,28 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         }
       }
       if (!best) {
-        best = { row: Math.max(...heights), column: 0, ...candidates[candidates.length - 1] };
+        best = {
+          row: Math.max(...heights),
+          column: 0,
+          ...plan.candidates[plan.candidates.length - 1],
+        };
       }
-      item.style.gridColumn = `${best.column + 1} / span ${best.width}`;
-      item.style.gridRow = `${best.row + 1} / span ${best.units}`;
-      adaptModuleHeading(item);
+      if (plan.grouped) {
+        let rowOffset = 0;
+        for (const row of best.packed.rows) {
+          for (const entry of row.items) {
+            entry.node.style.gridColumn = `${best.column + entry.column + 1} / span ${entry.width}`;
+            entry.node.style.gridRow = `${best.row + rowOffset + 1} / span ${row.units}`;
+            adaptModuleHeading(entry.node);
+          }
+          rowOffset += row.units;
+        }
+      } else {
+        const node = plan.block.nodes[0];
+        node.style.gridColumn = `${best.column + 1} / span ${best.width}`;
+        node.style.gridRow = `${best.row + 1} / span ${best.units}`;
+        adaptModuleHeading(node);
+      }
       for (let offset = 0; offset < best.width; offset += 1) {
         heights[best.column + offset] = best.row + best.units;
       }
@@ -3851,6 +4112,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
 
   function applyLayout() {
     if (!currentModules) return;
+    if (sanitizeHorizontalGroups()) saveHorizontalGroups(horizontalGroups);
     tabPointerDrag?.cleanup?.();
     if (tabDrag) tabDrag = null;
     currentGroups = new Map();
@@ -3905,6 +4167,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     heightOverrides = {};
     adaptiveLayout = true;
     groups = [];
+    horizontalGroups = [];
     hiddenModules.clear();
     completedModules = {};
     saveLayoutOrder(layoutOrder);
@@ -3912,6 +4175,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     saveLayoutHeights(heightOverrides);
     saveAdaptiveLayout(adaptiveLayout);
     saveTabGroups(groups);
+    saveHorizontalGroups(horizontalGroups);
     saveHiddenModules(hiddenModules);
     saveCompletedModules(completedModules);
     clearTodoTasksForModules(restored);
@@ -4115,6 +4379,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   syncAdaptiveButton();
+  sanitizeHorizontalGroups(true);
   renderLayoutEditor();
   renderStatus();
   renderBody();

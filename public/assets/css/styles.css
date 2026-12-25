@@ -1995,18 +1995,34 @@ body.layout-editing {
   pointer-events: none;
 }
 
-.module.is-reorder-candidate::after {
+.module.is-reorder-candidate[data-reorder-side='top']::after,
+.module.is-reorder-candidate[data-reorder-side='bottom']::after {
   right: 0.35rem;
   left: 0.35rem;
   height: 0.24rem;
 }
 
-.module.is-reorder-candidate[data-reorder-after='false']::after {
+.module.is-reorder-candidate[data-reorder-side='top']::after {
   top: -0.48rem;
 }
 
-.module.is-reorder-candidate[data-reorder-after='true']::after {
+.module.is-reorder-candidate[data-reorder-side='bottom']::after {
   bottom: -0.48rem;
+}
+
+.module.is-reorder-candidate[data-reorder-side='left']::after,
+.module.is-reorder-candidate[data-reorder-side='right']::after {
+  top: 0.35rem;
+  bottom: 0.35rem;
+  width: 0.24rem;
+}
+
+.module.is-reorder-candidate[data-reorder-side='left']::after {
+  left: -0.48rem;
+}
+
+.module.is-reorder-candidate[data-reorder-side='right']::after {
+  right: -0.48rem;
 }
 
 .layout-item.is-reorder-candidate {
@@ -2019,11 +2035,11 @@ body.layout-editing {
   width: 0.24rem;
 }
 
-.layout-item.is-reorder-candidate[data-reorder-after='false']::after {
+.layout-item.is-reorder-candidate[data-reorder-side='before']::after {
   left: -0.45rem;
 }
 
-.layout-item.is-reorder-candidate[data-reorder-after='true']::after {
+.layout-item.is-reorder-candidate[data-reorder-side='after']::after {
   right: -0.45rem;
 }
 
