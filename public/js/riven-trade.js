@@ -176,6 +176,147 @@ export function parseRivenTradeData(source) {
     .filter((row) => row.itemType);
 }
 
+function rivenTradeApiBase(apiBase) {
+  if (apiBase) {
+    const base = new URL(String(apiBase));
+    return base.href.endsWith('/') ? base.href : `${base.href}/`;
+  }
+  const doc = globalThis.document;
+  if (!doc) return null;
+  const configured = doc.querySelector?.('meta[name="wf-nexus-api"]')?.content?.trim();
+  if (configured) {
+    const base = new URL(configured, doc.baseURI || globalThis.location?.href);
+    return base.href.endsWith('/') ? base.href : `${base.href}/`;
+  }
+  if (/^https?:$/i.test(globalThis.location?.protocol || '')) {
+    return new URL('./', doc.baseURI || globalThis.location.href).href;
+  }
+  return null;
+}
+
+function parseUpdatedAt(value) {
+  if (!value) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? new Date(time) : null;
+}
+
+function tradeRowsFromPayload(payload) {
+  const data = payload?.data;
+  if (!data || !Array.isArray(data.rows)) {
+    throw new Error('Riven trade API returned invalid rows');
+  }
+  const total = Number(data.total);
+  if (!Number.isFinite(total) || total < 0) {
+    throw new Error('Riven trade API returned an invalid total');
+  }
+  return {
+    rows: data.rows,
+    total: Math.trunc(total),
+    updatedAt: parseUpdatedAt(data.updatedAt),
+    source: typeof data.source === 'string' && data.source ? data.source : RIVEN_TRADE_URL,
+    revision: typeof data.revision === 'string' ? data.revision : null,
+  };
+}
+
+/**
+ * Load one server-presorted page. The preset id identifies one of the fixed
+ * orderings in riven-trade-sort.js; the server has already sorted the full
+ * weekly payload and only sends this page.
+ */
+export async function fetchRivenTradePresetPage({
+  presetId,
+  lang = 'zh',
+  offset = 0,
+  limit = 100,
+  fetchImpl = globalThis.fetch,
+  apiBase,
+  timeoutMs = 20_000,
+  cache = 'default',
+} = {}) {
+  const preset = Number(presetId);
+  if (!Number.isInteger(preset) || preset < 1) {
+    throw new Error('A valid Riven trade preset id is required');
+  }
+  const normalizedLang = lang === 'en' ? 'en' : 'zh';
+  const desktop = globalThis.wfNexusDesktop;
+  if (typeof desktop?.getRivenTradePreset === 'function') {
+    const payload = await desktop.getRivenTradePreset({
+      preset,
+      lang: normalizedLang,
+      offset,
+      limit,
+    });
+    const result = tradeRowsFromPayload(payload);
+    return {
+      ...result,
+      presetId: preset,
+      lang: normalizedLang,
+      offset: Number(offset) || 0,
+      limit: Number(limit) || 0,
+    };
+  }
+  if (typeof fetchImpl !== 'function') throw new Error('Fetch is not available');
+  const base = rivenTradeApiBase(apiBase);
+  if (!base) throw new Error('Riven trade API is unavailable');
+  const url = new URL('api/riven-trade', base);
+  url.searchParams.set('preset', String(preset));
+  url.searchParams.set('lang', normalizedLang);
+  url.searchParams.set('offset', String(Number(offset) || 0));
+  url.searchParams.set('limit', String(Number(limit) || 0));
+  const response = await fetchImpl(url, {
+    cache,
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!response.ok) throw new Error(`Riven trade API returned HTTP ${response.status}`);
+  const result = tradeRowsFromPayload(await response.json());
+  return {
+    ...result,
+    presetId: preset,
+    lang: normalizedLang,
+    offset: Number(offset) || 0,
+    limit: Number(limit) || 0,
+  };
+}
+
+/**
+ * Load the complete parsed dataset. The API route keeps a server-side copy when
+ * available; otherwise fall back to the official weekly file like before.
+ */
+export async function fetchRivenTradeFullPage({
+  fetchImpl = globalThis.fetch,
+  apiBase,
+  timeoutMs = 30_000,
+  cache = 'default',
+} = {}) {
+  const desktop = globalThis.wfNexusDesktop;
+  if (typeof desktop?.getRivenTradeData === 'function') {
+    return fetchRivenTradeData(fetchImpl);
+  }
+  const base = rivenTradeApiBase(apiBase);
+  if (base && typeof fetchImpl === 'function') {
+    try {
+      const url = new URL('api/riven-trade', base);
+      url.searchParams.set('full', '1');
+      const response = await fetchImpl(url, {
+        cache,
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) throw new Error(`Riven trade API returned HTTP ${response.status}`);
+      const result = tradeRowsFromPayload(await response.json());
+      return {
+        ...result,
+        rows: result.rows,
+        total: result.total,
+      };
+    } catch {
+      // Static hosts and API outages fall back to the direct weekly file.
+    }
+  }
+  return fetchRivenTradeData(fetchImpl);
+}
+
 /** Fetch the weekly file and use its Last-Modified header as the data date. */
 export async function fetchRivenTradeData(fetchImpl = globalThis.fetch) {
   const desktop = globalThis.wfNexusDesktop;

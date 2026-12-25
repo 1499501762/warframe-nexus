@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { fetchRivenTradeText, OFFICIAL_RIVEN_TRADE_URL } from '../electron/riven-trade-client.mjs';
+import {
+  fetchRivenTradePresetPage,
+  fetchRivenTradeText,
+  OFFICIAL_RIVEN_TRADE_URL,
+} from '../electron/riven-trade-client.mjs';
 import { createWorldstateClient } from '../electron/worldstate-client.mjs';
 import { fetchRivenTradeData } from '../public/js/riven-trade.js';
 
@@ -36,6 +40,39 @@ test('desktop main process fetches the official weekly Riven payload', async () 
   assert.equal(result.text, SAMPLE);
   assert.equal(result.updatedAt, '2026-12-14T01:00:03.000Z');
   assert.equal(result.source, OFFICIAL_RIVEN_TRADE_URL);
+});
+
+test('desktop main process requests server-presorted Riven pages from Render', async () => {
+  const calls = [];
+  const payload = {
+    data: {
+      rows: [],
+      total: 130,
+      presetId: 9,
+      lang: 'zh',
+      offset: 100,
+      limit: 100,
+    },
+    meta: { cacheStatus: 'hit' },
+  };
+  const result = await fetchRivenTradePresetPage({
+    preset: 9,
+    lang: 'zh',
+    offset: 100,
+    limit: 100,
+    renderApiBase: 'https://render.example',
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options });
+      return new Response(JSON.stringify(payload), { status: 200 });
+    },
+  });
+  assert.equal(
+    calls[0].url,
+    'https://render.example/api/riven-trade?preset=9&lang=zh&offset=100&limit=100',
+  );
+  assert.equal(calls[0].options.cache, 'no-store');
+  assert.equal(result.data.total, 130);
+  assert.equal(result.meta.cacheStatus, 'hit');
 });
 
 test('desktop main process fetches weapon stores from the same Render service', async () => {

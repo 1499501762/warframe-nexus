@@ -27,12 +27,23 @@ import {
   statMeta,
 } from '../riven.js';
 import {
-  fetchRivenTradeData,
+  fetchRivenTradeFullPage,
+  fetchRivenTradePresetPage,
   isCompanionTradeWeapon,
   RIVEN_TRADE_TYPE_KEYS,
-  RIVEN_TRADE_WEAPON_ZH,
   RIVEN_TRADE_URL,
+  RIVEN_TRADE_WEAPON_ZH,
 } from '../riven-trade.js';
+import {
+  createTradeSortComparators,
+  DEFAULT_TRADE_SORT,
+  nextTradeSortValue,
+  sortTradeRows,
+  TRADE_SORT_COLUMN_LABELS,
+  TRADE_SORT_OPTIONS,
+  tradePresetIdForSort,
+  tradeSortOption,
+} from '../riven-trade-sort.js';
 
 const NORMAL_ORDER = [
   'WeaponDamageAmountMod', 'WeaponMeleeDamageMod',
@@ -317,7 +328,7 @@ export function createRivenPage({ i18n }) {
       button.setAttribute('aria-pressed', String(active));
     }
     if (!isTrade) renderTables();
-    if (isTrade) loadTradeData(true);
+    if (isTrade) loadTradeData();
     requestAnimationFrame(() => {
       const activeTitle = isTrade ? tradeTitle : (isViewer ? viewerTitle : analysisTitle);
       activeTitle?.focus({ preventScroll: true });
@@ -742,14 +753,12 @@ export function createRivenPage({ i18n }) {
     el('option', { value: 'yes', text: i18n.t('riven.trade.rerolledYes') }),
   );
   const tradeSort = el('select', { id: 'riven-trade-sort', class: 'riven-select' },
-    el('option', { value: 'name', text: i18n.t('riven.trade.sortName') }),
-    el('option', { value: 'popular', text: i18n.t('riven.trade.sortPopular') }),
-    el('option', { value: 'popularAsc', text: i18n.t('riven.trade.sortPopularAsc') }),
-    el('option', { value: 'average', text: i18n.t('riven.trade.sortAverage') }),
-    el('option', { value: 'averageAsc', text: i18n.t('riven.trade.sortAverageAsc') }),
-    el('option', { value: 'median', text: i18n.t('riven.trade.sortMedian') }),
-    el('option', { value: 'medianAsc', text: i18n.t('riven.trade.sortMedianAsc') }),
+    ...TRADE_SORT_OPTIONS.map((option) => el('option', {
+      value: option.value,
+      text: i18n.t(option.labelKey),
+    })),
   );
+  tradeSort.value = DEFAULT_TRADE_SORT;
   const tradeStatus = el('p', {
     class: 'riven-trade__status',
     attrs: { role: 'status', 'aria-live': 'polite' },
@@ -816,28 +825,42 @@ export function createRivenPage({ i18n }) {
   top.append(analysisSection, resultColumn, tableViewerPanel, tradePanel);
   tables.append(positivePanel, splicedPanel, negativePanel);
 
+  const TRADE_PAGE_SIZE = 100;
+  const TRADE_DATA_FRESH_MS = 6 * 60 * 60 * 1000;
   const tradeState = {
     status: 'idle',
+    mode: null,
     rows: [],
+    total: 0,
     updatedAt: null,
     error: null,
+    presetId: null,
   };
-  let tradeVisibleCount = 100;
+  let tradeVisibleCount = TRADE_PAGE_SIZE;
   const tradeFilters = {
     query: '',
     type: 'all',
     rerolled: 'all',
-    sort: 'name',
+    sort: DEFAULT_TRADE_SORT,
   };
-  const tradeNameCollator = new Intl.Collator('en', {
-    numeric: true,
-    sensitivity: 'base',
+  const tradeComparators = createTradeSortComparators({
+    locale: i18n.locale,
+    messages: i18n.messages,
   });
+  let tradeFullData = null;
+  let tradeFullPromise = null;
+  const tradePresetCache = new Map();
+  let tradeRequestSeq = 0;
+  let tradeDataLoadedAt = 0;
 
-  function tradeWeaponSortName(row) {
-    if (!row.compatibility) return `\uFFFF${row.itemType}`;
-    const weapon = TRADE_WEAPONS_BY_EN.get(row.compatibility.toLocaleLowerCase());
-    return weapon?.en || row.compatibility;
+  function tradeHasFilters() {
+    return Boolean(tradeFilters.query.trim())
+      || tradeFilters.type !== 'all'
+      || tradeFilters.rerolled !== 'all';
+  }
+
+  function tradeCacheKey(presetId) {
+    return `${i18n.lang}:${presetId}`;
   }
 
   function tradeFilteredRows() {
@@ -857,34 +880,262 @@ export function createRivenPage({ i18n }) {
       ].join(' ').toLocaleLowerCase(i18n.locale);
       return haystack.includes(query);
     });
-    filtered.sort((left, right) => {
-      if (tradeFilters.sort === 'name') {
-        const byName = tradeNameCollator.compare(tradeWeaponSortName(left), tradeWeaponSortName(right));
-        if (byName !== 0) return byName;
-        return Number(left.rerolled) - Number(right.rerolled);
+    return sortTradeRows(filtered, tradeFilters.sort, tradeComparators);
+  }
+
+  function focusTradeSortColumn(column) {
+    if (!column) return;
+    tradeTableHost.querySelector(`[data-sort-column="${column}"]`)?.focus({ preventScroll: true });
+  }
+
+  function applyTradeFullState() {
+    tradeState.mode = 'full';
+    tradeState.rows = tradeFullData.rows;
+    tradeState.total = tradeFullData.rows.length;
+    tradeState.updatedAt = tradeFullData.updatedAt;
+    tradeState.error = null;
+    tradeState.status = 'ready';
+    tradeState.presetId = null;
+    tradeDataLoadedAt = tradeFullData.loadedAt;
+  }
+
+  function showTradeFullData({ focusColumn = null } = {}) {
+    if (!tradeFullData) return false;
+    tradeRequestSeq += 1;
+    applyTradeFullState();
+    renderTradeState();
+    focusTradeSortColumn(focusColumn);
+    return true;
+  }
+
+  async function ensureTradeFullData({ focusColumn = null } = {}) {
+    tradeRequestSeq += 1;
+    if (tradeFullData) {
+      applyTradeFullState();
+      renderTradeState();
+      focusTradeSortColumn(focusColumn);
+      return;
+    }
+    if (!tradeFullPromise) {
+      tradeState.status = 'loading';
+      tradeState.mode = 'full';
+      tradeState.rows = [];
+      tradeState.total = 0;
+      tradeState.error = null;
+      tradeState.presetId = null;
+      renderTradeState();
+      tradeFullPromise = (async () => {
+        try {
+          const result = await fetchRivenTradeFullPage();
+          tradeFullData = {
+            rows: result.rows,
+            total: result.total,
+            updatedAt: result.updatedAt,
+            loadedAt: Date.now(),
+          };
+          applyTradeFullState();
+        } catch (error) {
+          tradeState.mode = 'full';
+          tradeState.rows = [];
+          tradeState.total = 0;
+          tradeState.error = i18n.t('riven.trade.error');
+          tradeState.status = 'error';
+          console.warn('Riven trade data failed to load', error);
+        } finally {
+          tradeFullPromise = null;
+          renderTradeState();
+        }
+      })();
+    }
+    await tradeFullPromise;
+    if (tradeFullData) {
+      if (tradeState.status !== 'ready' || tradeState.mode !== 'full') {
+        applyTradeFullState();
+        renderTradeState();
       }
-      if (tradeFilters.sort === 'popularAsc') return left.pop - right.pop || left.avg - right.avg;
-      if (tradeFilters.sort === 'averageAsc') return left.avg - right.avg || left.pop - right.pop;
-      if (tradeFilters.sort === 'medianAsc') return left.median - right.median || left.pop - right.pop;
-      if (tradeFilters.sort === 'average') return right.avg - left.avg || right.pop - left.pop;
-      if (tradeFilters.sort === 'median') return right.median - left.median || right.pop - left.pop;
-      return right.pop - left.pop || right.avg - left.avg;
+      focusTradeSortColumn(focusColumn);
+    }
+  }
+
+  async function loadTradePreset(presetId, { focusColumn = null } = {}) {
+    const seq = ++tradeRequestSeq;
+    const cacheKey = tradeCacheKey(presetId);
+    const cached = tradePresetCache.get(cacheKey);
+    if (cached) {
+      tradeState.mode = 'preset';
+      tradeState.rows = cached.rows;
+      tradeState.total = cached.total;
+      tradeState.updatedAt = cached.updatedAt;
+      tradeState.error = null;
+      tradeState.status = 'ready';
+      tradeState.presetId = presetId;
+      tradeDataLoadedAt = cached.loadedAt;
+      renderTradeState();
+      focusTradeSortColumn(focusColumn);
+      return;
+    }
+    tradeState.status = 'loading';
+    tradeState.mode = 'preset';
+    tradeState.rows = [];
+    tradeState.total = 0;
+    tradeState.updatedAt = null;
+    tradeState.error = null;
+    tradeState.presetId = presetId;
+    renderTradeState();
+    try {
+      const result = await fetchRivenTradePresetPage({
+        presetId,
+        lang: i18n.lang,
+        offset: 0,
+        limit: TRADE_PAGE_SIZE,
+      });
+      if (seq !== tradeRequestSeq) return;
+      const entry = {
+        rows: result.rows,
+        total: result.total,
+        updatedAt: result.updatedAt,
+        loadedAt: Date.now(),
+      };
+      tradePresetCache.set(cacheKey, entry);
+      tradeState.mode = 'preset';
+      tradeState.rows = entry.rows;
+      tradeState.total = entry.total;
+      tradeState.updatedAt = entry.updatedAt;
+      tradeState.error = null;
+      tradeState.status = 'ready';
+      tradeState.presetId = presetId;
+      tradeDataLoadedAt = entry.loadedAt;
+      renderTradeState();
+      focusTradeSortColumn(focusColumn);
+    } catch (error) {
+      if (seq !== tradeRequestSeq) return;
+      console.warn('Riven trade pre-sorted data failed to load; loading full data', error);
+      await ensureTradeFullData({ focusColumn });
+    }
+  }
+
+  async function loadMoreTradePreset() {
+    if (tradeState.mode !== 'preset' || tradeState.status !== 'ready' || tradeHasFilters()) return;
+    if (tradeState.rows.length >= tradeState.total) return;
+    const presetId = tradeState.presetId;
+    const offset = tradeState.rows.length;
+    const seq = ++tradeRequestSeq;
+    tradeState.status = 'loading';
+    tradeState.error = null;
+    renderTradeState();
+    try {
+      const result = await fetchRivenTradePresetPage({
+        presetId,
+        lang: i18n.lang,
+        offset,
+        limit: TRADE_PAGE_SIZE,
+      });
+      if (seq !== tradeRequestSeq) return;
+      const rows = [...tradeState.rows, ...result.rows];
+      tradeState.rows = rows;
+      tradeState.total = result.total;
+      tradeState.updatedAt = result.updatedAt || tradeState.updatedAt;
+      tradeState.status = 'ready';
+      tradeState.error = null;
+      tradePresetCache.set(tradeCacheKey(presetId), {
+        rows,
+        total: result.total,
+        updatedAt: tradeState.updatedAt,
+        loadedAt: Date.now(),
+      });
+      tradeDataLoadedAt = Date.now();
+      renderTradeState();
+    } catch (error) {
+      if (seq !== tradeRequestSeq) return;
+      tradeState.error = i18n.t('riven.trade.error');
+      tradeState.status = 'error';
+      console.warn('Riven trade page failed to load', error);
+      renderTradeState();
+    }
+  }
+
+  function applyTradeSort(nextSort, { focusColumn = null } = {}) {
+    if (!nextSort || nextSort === tradeFilters.sort) return;
+    tradeFilters.sort = nextSort;
+    tradeSort.value = nextSort;
+    tradeVisibleCount = TRADE_PAGE_SIZE;
+    if (tradeFullData) {
+      showTradeFullData({ focusColumn });
+      return;
+    }
+    if (tradeHasFilters() || tradeFullPromise) {
+      void ensureTradeFullData({ focusColumn });
+      return;
+    }
+    void loadTradePreset(tradePresetIdForSort(nextSort), { focusColumn });
+  }
+
+  function handleTradeFiltersChanged() {
+    tradeVisibleCount = TRADE_PAGE_SIZE;
+    if (tradeFullData) {
+      showTradeFullData();
+      return;
+    }
+    if (tradeHasFilters() || tradeFullPromise) {
+      void ensureTradeFullData();
+      return;
+    }
+    if (tradeState.status === 'ready' && tradeState.mode === 'preset') {
+      renderTradeTable();
+    }
+  }
+
+  function tradeSortHeader(column, numeric = false) {
+    const label = i18n.t(TRADE_SORT_COLUMN_LABELS[column]);
+    const currentSort = tradeSortOption(tradeFilters.sort);
+    const active = currentSort.column === column;
+    const direction = active ? currentSort.direction : null;
+    const button = el('button', {
+      type: 'button',
+      class: 'riven-trade__sort-button',
+      dataset: { sortColumn: column },
+      attrs: {
+        'aria-label': i18n.t('riven.trade.sortByColumn', { column: label }),
+      },
+    },
+      el('span', { text: label }),
+      el('span', {
+        class: 'riven-trade__sort-indicator',
+        attrs: { 'aria-hidden': 'true' },
+        text: direction === 'asc' ? '▲' : direction === 'desc' ? '▼' : '↕',
+      }),
+    );
+    button.addEventListener('click', () => {
+      const next = nextTradeSortValue(tradeFilters.sort, column);
+      applyTradeSort(next, { focusColumn: column });
     });
-    return filtered;
+    return el('th', {
+      scope: 'col',
+      class: numeric ? 'riven-table__num' : '',
+      attrs: {
+        'aria-sort': active
+          ? (direction === 'asc' ? 'ascending' : 'descending')
+          : 'none',
+      },
+    }, button);
   }
 
   function renderTradeTable() {
-    const allRows = tradeFilteredRows();
-    const rows = allRows.slice(0, tradeVisibleCount);
+    const presetMode = tradeState.mode === 'preset';
+    const allRows = presetMode ? tradeState.rows : tradeFilteredRows();
+    const rows = presetMode ? allRows : allRows.slice(0, tradeVisibleCount);
+    const total = presetMode ? tradeState.total : allRows.length;
+    const previousTableWrap = tradeTableHost.querySelector('.riven-trade__table-wrap');
+    const previousScrollLeft = previousTableWrap ? previousTableWrap.scrollLeft : 0;
     const count = el('p', {
       class: 'riven-trade__count',
       attrs: { role: 'status' },
       text: i18n.t('riven.trade.count', {
         shown: i18n.formatNumber(rows.length),
-        total: i18n.formatNumber(allRows.length),
+        total: i18n.formatNumber(total),
       }),
     });
-    if (!allRows.length) {
+    if (!total) {
       tradeTableHost.replaceChildren(
         count,
         el('p', { class: 'empty-state', text: i18n.t('riven.trade.empty') }),
@@ -975,27 +1226,35 @@ export function createRivenPage({ i18n }) {
       ),
       el('thead', {},
         el('tr', {},
-          el('th', { scope: 'col', text: i18n.t('riven.trade.weapon') }),
-          el('th', { scope: 'col', text: i18n.t('riven.trade.category') }),
-          el('th', { scope: 'col', text: i18n.t('riven.trade.state') }),
-          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.samples') }),
-          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.average') }),
-          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.median') }),
-          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.min') }),
-          el('th', { scope: 'col', class: 'riven-table__num', text: i18n.t('riven.trade.max') }),
+          tradeSortHeader('name'),
+          tradeSortHeader('type'),
+          tradeSortHeader('state'),
+          tradeSortHeader('heat', true),
+          tradeSortHeader('average', true),
+          tradeSortHeader('median', true),
+          tradeSortHeader('min', true),
+          tradeSortHeader('max', true),
         ),
       ),
       body,
     );
-    const more = allRows.length > rows.length
+    const hasMore = presetMode
+      ? allRows.length < total
+      : allRows.length > rows.length;
+    const more = hasMore
       ? el('div', { class: 'riven-trade__more' },
         el('button', {
           type: 'button',
           class: 'button button--ghost',
           text: i18n.t('riven.trade.showMore'),
+          disabled: tradeState.status !== 'ready',
           onclick: () => {
-            tradeVisibleCount += 100;
-            renderTradeTable();
+            if (tradeState.mode === 'preset') {
+              void loadMoreTradePreset();
+            } else {
+              tradeVisibleCount += TRADE_PAGE_SIZE;
+              renderTradeTable();
+            }
           },
         }),
       )
@@ -1009,13 +1268,15 @@ export function createRivenPage({ i18n }) {
       }, table),
       ...(more ? [more] : []),
     );
+    const nextTableWrap = tradeTableHost.querySelector('.riven-trade__table-wrap');
+    if (nextTableWrap && previousScrollLeft) nextTableWrap.scrollLeft = previousScrollLeft;
   }
 
   function renderTradeState() {
     tradeRetry.hidden = tradeState.status !== 'error';
     if (tradeState.status === 'loading' || tradeState.status === 'idle') {
       tradeStatus.textContent = tradeState.status === 'loading' ? i18n.t('riven.trade.loading') : '';
-      if (tradeState.rows.length) {
+      if (tradeState.rows.length && tradeState.mode) {
         renderTradeTable();
       } else {
         tradeTableHost.replaceChildren();
@@ -1024,7 +1285,7 @@ export function createRivenPage({ i18n }) {
     }
     if (tradeState.status === 'error') {
       tradeStatus.textContent = tradeState.error || i18n.t('riven.trade.error');
-      if (tradeState.rows.length) {
+      if (tradeState.rows.length && tradeState.mode) {
         renderTradeTable();
       } else {
         tradeTableHost.replaceChildren();
@@ -1040,42 +1301,35 @@ export function createRivenPage({ i18n }) {
   }
 
   async function loadTradeData(force = false) {
-    if (tradeState.status === 'loading' || (tradeState.status === 'ready' && !force)) return;
-    tradeState.status = 'loading';
-    tradeState.error = null;
-    renderTradeState();
-    try {
-      const result = await fetchRivenTradeData();
-      tradeState.rows = result.rows;
-      tradeState.updatedAt = result.updatedAt;
-      tradeState.status = 'ready';
-    } catch (error) {
-      tradeState.error = i18n.t('riven.trade.error');
-      tradeState.status = 'error';
-      console.warn('Riven trade data failed to load', error);
+    if (tradeState.status === 'loading') return;
+    const expired = tradeState.status === 'ready'
+      && Date.now() - tradeDataLoadedAt >= TRADE_DATA_FRESH_MS;
+    if (!force && !expired && tradeState.status === 'ready') return;
+    if (force || expired) {
+      tradeFullData = null;
+      tradePresetCache.clear();
     }
-    renderTradeState();
+    if (tradeHasFilters()) {
+      await ensureTradeFullData();
+    } else {
+      await loadTradePreset(tradePresetIdForSort(tradeFilters.sort));
+    }
   }
 
   tradeSearch.addEventListener('input', () => {
     tradeFilters.query = tradeSearch.value;
-    tradeVisibleCount = 100;
-    if (tradeState.status === 'ready') renderTradeTable();
+    handleTradeFiltersChanged();
   });
   tradeType.addEventListener('change', () => {
     tradeFilters.type = tradeType.value;
-    tradeVisibleCount = 100;
-    if (tradeState.status === 'ready') renderTradeTable();
+    handleTradeFiltersChanged();
   });
   tradeReroll.addEventListener('change', () => {
     tradeFilters.rerolled = tradeReroll.value;
-    tradeVisibleCount = 100;
-    if (tradeState.status === 'ready') renderTradeTable();
+    handleTradeFiltersChanged();
   });
   tradeSort.addEventListener('change', () => {
-    tradeFilters.sort = tradeSort.value;
-    tradeVisibleCount = 100;
-    if (tradeState.status === 'ready') renderTradeTable();
+    applyTradeSort(tradeSort.value);
   });
   renderTradeState();
 
@@ -1083,7 +1337,7 @@ export function createRivenPage({ i18n }) {
     if (currentMode === 'trade' && document.visibilityState === 'visible') loadTradeData(true);
   }, 6 * 60 * 60 * 1000);
   function onTradeVisibilityChange() {
-    if (document.visibilityState === 'visible' && currentMode === 'trade') loadTradeData(true);
+    if (document.visibilityState === 'visible' && currentMode === 'trade') loadTradeData();
   }
   document.addEventListener('visibilitychange', onTradeVisibilityChange);
 

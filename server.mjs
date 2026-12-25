@@ -10,7 +10,12 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { loadOfficialWorldstate } from './src/official.mjs';
+import {
+  RivenTradeService,
+  RivenTradeServiceError,
+} from './src/riven-trade-service.mjs';
 import { WeaponStoreService } from './src/weapon-store-service.mjs';
+import { DEFAULT_TRADE_SORT_PRESET_ID } from './public/js/riven-trade-sort.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -56,6 +61,12 @@ const inflight = new Map();
 const gzipCache = new Map();
 const rateBuckets = new Map();
 const weaponStoreService = new WeaponStoreService();
+const rivenTradeService = new RivenTradeService({
+  messagesByLocale: {
+    en: JSON.parse(await readFile(path.join(PUBLIC_DIR, 'locales', 'en.json'), 'utf8')),
+    zh: JSON.parse(await readFile(path.join(PUBLIC_DIR, 'locales', 'zh-CN.json'), 'utf8')),
+  },
+});
 
 function readIntEnv(name, fallback) {
   const value = Number.parseInt(process.env[name] || '', 10);
@@ -473,6 +484,46 @@ const server = http.createServer(async (request, response) => {
     sendJson(response, 200, envelope, {
       'X-WF-Cache': envelope.meta.cacheStatus || 'unknown',
     });
+    return;
+  }
+
+  if (url.pathname === '/api/riven-trade') {
+    if (!takeToken(`riven-trade:${ip}`, 60, 1_000)) {
+      sendJson(response, 429, { error: 'rate_limited' }, { 'Retry-After': '1' });
+      return;
+    }
+    const full = url.searchParams.get('full') === '1';
+    const presetId = url.searchParams.get('preset') === null
+      ? DEFAULT_TRADE_SORT_PRESET_ID
+      : Number.parseInt(url.searchParams.get('preset'), 10);
+    const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'zh';
+    const offset = Number.parseInt(url.searchParams.get('offset') || '0', 10);
+    const limit = Number.parseInt(url.searchParams.get('limit') || '100', 10);
+    try {
+      const result = full
+        ? await rivenTradeService.getAll()
+        : await rivenTradeService.getPage({ presetId, lang, offset, limit });
+      const { cacheStatus, stale, ...data } = result;
+      sendJson(
+        response,
+        200,
+        jsonEnvelope(data, { cacheStatus, stale: Boolean(stale) }),
+        {
+          'Cache-Control': stale ? 'no-store' : 'public, max-age=60',
+          'X-WF-Cache': cacheStatus || 'unknown',
+        },
+      );
+    } catch (error) {
+      if (error instanceof RivenTradeServiceError) {
+        sendJson(response, error.statusCode, { error: error.code, message: error.message });
+        return;
+      }
+      console.error(`[riven-trade] unavailable: ${error?.message || error}`);
+      sendJson(response, 502, {
+        error: 'riven_trade_unavailable',
+        message: 'Could not reach the official Riven trade data.',
+      });
+    }
     return;
   }
 

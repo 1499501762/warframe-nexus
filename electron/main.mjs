@@ -3,7 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createWorldstateClient } from './worldstate-client.mjs';
-import { fetchRivenTradeText } from './riven-trade-client.mjs';
+import {
+  fetchRivenTradePresetPage,
+  fetchRivenTradeText,
+} from './riven-trade-client.mjs';
 import { setupAutoUpdater } from './update-controller.mjs';
 
 const require = createRequire(import.meta.url);
@@ -160,6 +163,23 @@ function registerIpc() {
 
   ipcMain.handle('wf-nexus:riven-trade', async () => {
     return fetchRivenTradeText();
+  });
+
+  ipcMain.handle('wf-nexus:riven-trade-preset', async (_event, options = {}) => {
+    const preset = Number.parseInt(options?.preset, 10);
+    if (!Number.isInteger(preset) || preset < 1) {
+      throw new Error('Invalid Riven trade preset');
+    }
+    const lang = options?.lang === 'en' ? 'en' : 'zh';
+    const offset = Math.max(0, Number.parseInt(options?.offset, 10) || 0);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(options?.limit, 10) || 100));
+    return fetchRivenTradePresetPage({
+      preset,
+      lang,
+      offset,
+      limit,
+      renderApiBase: configuredRenderBase(),
+    });
   });
 
   ipcMain.handle('wf-nexus:weapon-stores', async () => worldstateClient.fetchWeaponStores());
