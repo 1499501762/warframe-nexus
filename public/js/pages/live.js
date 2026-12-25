@@ -75,10 +75,12 @@ import {
 import {
   MAX_MODULE_HEIGHT,
   MIN_MODULE_HEIGHT,
+  modulePageSnapTarget,
   modulePageScrollTarget,
   modulePageState,
   modulePaginationActive,
   resizeHeightFromPointer,
+  snapModuleHeightUp,
 } from '../layout-height.js';
 
 const LAYOUT_KEY = 'wf-nexus-worldstate-layout';
@@ -1724,6 +1726,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let tabDrag = null;
   let tabPointerDrag = null;
   const pagedWheelLocks = new WeakMap();
+  const moduleScrollSnapTimers = new WeakMap();
   const AUTO_SCROLL_EDGE = 96;
   const AUTO_SCROLL_MAX = 8;
   const PAGED_WHEEL_COOLDOWN_MS = 320;
@@ -3327,6 +3330,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     updateModuleScrollFeedback(node);
   }, { passive: true });
   bindPagedWheel(node);
+  bindModuleScrollSnapping(node, content);
     }
   }
 
@@ -3335,6 +3339,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (Number.isInteger(height)) {
       node.classList.add('has-custom-height');
       node.style.height = `${height}px`;
+      node.style.minHeight = '';
     } else {
       node.classList.remove('has-custom-height');
       node.style.height = '';
@@ -3344,6 +3349,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   function clearModuleHeight(node) {
     node.classList.remove('has-custom-height', 'is-paged', 'has-overflow');
     node.style.height = '';
+    node.style.minHeight = '';
     node.querySelector(':scope > .module-pager')?.remove();
     node.querySelector(':scope > .module-scrollbar')?.remove();
   }
@@ -3363,20 +3369,23 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     const scrollX = window.scrollX;
     const scrollY = window.scrollY;
     const previousHeight = node.style.height;
+    const previousMinHeight = node.style.minHeight;
     const hadHeight = node.classList.contains('has-custom-height');
     const hadPager = node.classList.contains('is-paged');
     node.classList.remove('has-custom-height', 'is-paged');
     node.style.height = '';
+    node.style.minHeight = '';
     const height = node.getBoundingClientRect().height;
     if (hadHeight) {
       node.classList.add('has-custom-height');
       node.style.height = previousHeight;
     }
     if (hadPager) node.classList.add('is-paged');
+    node.style.minHeight = previousMinHeight;
     if (window.scrollX !== scrollX || window.scrollY !== scrollY) {
       window.scrollTo(scrollX, scrollY);
     }
-    return height;
+    return snapModuleHeightUp(height);
   }
 
   function moduleLabel(node) {
@@ -3399,11 +3408,37 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     });
   }
 
+  function snapModulePageScroll(node) {
+    const content = moduleContentNode(node);
+    if (
+      !content
+      || !node.classList.contains('is-paged')
+      || !node.querySelector(':scope > .module-pager')
+    ) {
+      return;
+    }
+    const pageHeight = content.clientHeight;
+    if (!(pageHeight > 0)) return;
+    const target = modulePageSnapTarget({
+      scrollTop: content.scrollTop,
+      clientHeight: pageHeight,
+      scrollHeight: content.scrollHeight,
+    });
+    if (Math.abs(content.scrollTop - target) < 1) return;
+    content.scrollTo({
+      top: target,
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    });
+  }
+
   function handlePagedModuleWheel(event, node) {
     if (!node?.classList.contains('is-paged')) return;
+    if (!node.classList.contains('has-overflow')) return;
+    if (!node.querySelector(':scope > .module-pager')) return;
     if (event.ctrlKey) return;
     const content = moduleContentNode(node);
     if (!content) return;
+    if (content.scrollHeight < content.clientHeight * 2) return;
     const delta = Number(event.deltaY) || 0;
     if (Math.abs(delta) < 1) return;
     const maxScroll = Math.max(0, content.scrollHeight - content.clientHeight);
@@ -3425,6 +3460,26 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       (event) => handlePagedModuleWheel(event, node),
       { passive: false },
     );
+  }
+
+  function bindModuleScrollSnapping(node, content) {
+    if (!content) return;
+    if ('onscrollend' in window) {
+      content.addEventListener(
+        'scrollend',
+        () => snapModulePageScroll(node),
+        { passive: true },
+      );
+      return;
+    }
+    content.addEventListener('scroll', () => {
+      const pending = moduleScrollSnapTimers.get(node);
+      if (pending) window.clearTimeout(pending);
+      moduleScrollSnapTimers.set(node, window.setTimeout(() => {
+        moduleScrollSnapTimers.delete(node);
+        snapModulePageScroll(node);
+      }, 160));
+    }, { passive: true });
   }
 
   function updateModulePagerStatus(node, pager = node.querySelector(':scope > .module-pager')) {
@@ -3621,6 +3676,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     } else {
       node.classList.add('is-paged');
       updateModulePagerStatus(node, pager || createModulePager(node));
+      snapModulePageScroll(node);
     }
     updateModuleScrollbar(node);
   }
@@ -3899,6 +3955,21 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     window.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' });
   }
 
+  function isAutoHeightNode(node) {
+    const key = node?.dataset?.moduleKey;
+    return Boolean(key)
+      && node.classList.contains('module')
+      && !Number.isInteger(heightOverrides[key]);
+  }
+
+  function layoutCardHeight(node, height) {
+    return isAutoHeightNode(node) ? snapModuleHeightUp(height) : height;
+  }
+
+  function applyAutoMinHeight(node, height) {
+    if (isAutoHeightNode(node)) node.style.minHeight = `${height}px`;
+  }
+
   function applyStandardLayout() {
     if (!currentModules || !body.isConnected) return;
     const scrollX = window.scrollX;
@@ -3910,6 +3981,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     for (const item of items) {
       item.style.gridColumn = '';
       item.style.gridRow = '';
+      item.style.minHeight = '';
     }
     const columns = bodyGridColumns();
     const plans = blocks.map((block) => {
@@ -3937,6 +4009,12 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       }
       bandRows = Math.max(bandRows, packed.rows.length);
       x += packed.width;
+    }
+    for (const block of blocks) {
+      for (const node of block.nodes) {
+        if (!isAutoHeightNode(node)) continue;
+        applyAutoMinHeight(node, layoutCardHeight(node, node.getBoundingClientRect().height));
+      }
     }
     restoreWindowScroll(scrollX, scrollY);
   }
@@ -3968,6 +4046,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     for (const item of items) {
       item.style.gridColumn = '';
       item.style.gridRow = '';
+      item.style.minHeight = '';
     }
 
     const computed = getComputedStyle(body);
@@ -3989,7 +4068,10 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         const packed = packRowGroups(entries, columns);
         for (const row of packed.rows) {
           for (const entry of row.items) {
-            entry.height = measureLayoutHeight(entry.node, entry.width);
+            entry.height = layoutCardHeight(
+              entry.node,
+              measureLayoutHeight(entry.node, entry.width),
+            );
           }
           row.height = Math.max(...row.items.map((entry) => entry.height));
           row.units = Math.max(1, Math.ceil((row.height + rowGap) / MASONRY_ROW_HEIGHT));
@@ -4007,9 +4089,10 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       const module = moduleKey ? MODULE_BY_KEY.get(moduleKey) : null;
       const widths = module ? widthCandidates(module, columns) : [columns];
       const candidates = widths.map((width) => {
-        const height = measureLayoutHeight(node, width);
+        const height = layoutCardHeight(node, measureLayoutHeight(node, width));
         return {
           width,
+          height,
           units: Math.max(1, Math.ceil((height + rowGap) / MASONRY_ROW_HEIGHT)),
         };
       });
@@ -4055,6 +4138,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
           for (const entry of row.items) {
             entry.node.style.gridColumn = `${best.column + entry.column + 1} / span ${entry.width}`;
             entry.node.style.gridRow = `${best.row + rowOffset + 1} / span ${row.units}`;
+            applyAutoMinHeight(entry.node, entry.height);
             adaptModuleHeading(entry.node);
           }
           rowOffset += row.units;
@@ -4063,6 +4147,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         const node = plan.block.nodes[0];
         node.style.gridColumn = `${best.column + 1} / span ${best.width}`;
         node.style.gridRow = `${best.row + 1} / span ${best.units}`;
+        applyAutoMinHeight(node, best.height);
         adaptModuleHeading(node);
       }
       for (let offset = 0; offset < best.width; offset += 1) {
@@ -4328,6 +4413,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   );
   node.style.viewTransitionName = `module-${anchorKey}`;
   bindPagedWheel(node);
+  bindModuleScrollSnapping(node, content);
 
     node.addEventListener('pointerenter', () => {
       runtime.pauseHover = true;

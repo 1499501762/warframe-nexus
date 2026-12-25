@@ -1871,6 +1871,7 @@ body.layout-editing {
   display: none;
 }
 
+.module.has-custom-height:not(.has-overflow) > .module__content,
 .module.has-custom-height.is-paged > .module__content {
   overscroll-behavior: auto;
 }
