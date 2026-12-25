@@ -13,6 +13,7 @@ import {
   nextGroupTab,
   normalizeGroups,
   removeModuleFromGroup,
+  reorderGroupTabs,
 } from '../public/js/layout-groups.js';
 
 const modules = ['a', 'b', 'c', 'd'];
@@ -90,6 +91,10 @@ test('removing tabs dissolves groups with fewer than two tabs', () => {
 test('group tabs can be normalized to stay contiguous after merging', () => {
   assert.deepEqual(groupTabsAtAnchor(['a', 'b', 'c', 'd'], ['c', 'a']), ['b', 'c', 'a', 'd']);
   assert.deepEqual(groupTabsAtAnchor(['a', 'b', 'c'], ['b', 'c']), ['a', 'b', 'c']);
+  assert.deepEqual(
+    groupTabsAtAnchor(['a', 'x', 'b', 'c'], ['b', 'a', 'c'], 'a'),
+    ['b', 'a', 'c', 'x'],
+  );
 });
 
 test('center zones use the supplied edge-band insets and leave the rest as center', () => {
@@ -106,6 +111,13 @@ test('center zones use the supplied edge-band insets and leave the rest as cente
   assert.equal(isCenterZonePoint({ left: 0, top: 0, width: 0, height: 0 }, 0, 0), false);
 });
 
+test('group tabs can be reordered before or after a neighbour', () => {
+  assert.deepEqual(reorderGroupTabs(['a', 'b', 'c'], 'a', 'b', 'after'), ['b', 'a', 'c']);
+  assert.deepEqual(reorderGroupTabs(['a', 'b', 'c'], 'c', 'a', 'before'), ['c', 'a', 'b']);
+  assert.deepEqual(reorderGroupTabs(['a', 'b', 'c'], 'b', 'b', 'after'), ['a', 'b', 'c']);
+  assert.deepEqual(reorderGroupTabs(['a', 'b'], 'x', 'a', 'before'), ['a', 'b']);
+});
+
 test('drag hold tolerance accepts small movement only', () => {
   assert.equal(dragHoldWithinTolerance({ x: 100, y: 100 }, { x: 105, y: 104 }), true);
   assert.equal(
@@ -113,5 +125,5 @@ test('drag hold tolerance accepts small movement only', () => {
     false,
   );
   assert.equal(dragHoldWithinTolerance(null, { x: 100, y: 100 }), false);
-  assert.equal(DRAG_HOLD_MS, 300);
+  assert.equal(DRAG_HOLD_MS, 150);
 });

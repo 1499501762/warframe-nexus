@@ -2110,6 +2110,27 @@ body.layout-editing {
   opacity: 0.5;
 }
 
+.tab-group__tab.is-tab-drop-before::before,
+.tab-group__tab.is-tab-drop-after::before {
+  position: absolute;
+  top: 0.25rem;
+  bottom: 0.25rem;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  content: '';
+  pointer-events: none;
+}
+
+.tab-group__tab.is-tab-drop-before::before {
+  left: -0.25rem;
+}
+
+.tab-group__tab.is-tab-drop-after::before {
+  right: -0.25rem;
+}
+
 .tab-drag-ghost {
   position: fixed;
   z-index: 1000;

@@ -1,7 +1,7 @@
 export const DEFAULT_TAB_INTERVAL_MS = 10_000;
 export const MIN_TAB_INTERVAL_MS = 3_000;
 export const MAX_TAB_INTERVAL_MS = 300_000;
-export const DRAG_HOLD_MS = 300;
+export const DRAG_HOLD_MS = 150;
 export const DRAG_HOLD_TOLERANCE = 8;
 
 export function isCenterZonePoint(rect, x, y, insets = {}) {
@@ -156,10 +156,11 @@ export function removeModuleFromGroup(groups, key) {
   };
 }
 
-export function groupTabsAtAnchor(order, tabs) {
+export function groupTabsAtAnchor(order, tabs, anchorKey = tabs[0]) {
   if (!tabs.length) return [...order];
-  const anchor = tabs[0];
-  const anchorIndex = order.indexOf(anchor);
+  const anchor = anchorKey || tabs[0];
+  let anchorIndex = order.indexOf(anchor);
+  if (anchorIndex < 0) anchorIndex = order.indexOf(tabs[0]);
   if (anchorIndex < 0) return [...order];
   const tabSet = new Set(tabs);
   const insertIndex = order
@@ -167,5 +168,21 @@ export function groupTabsAtAnchor(order, tabs) {
     .filter((key) => !tabSet.has(key)).length;
   const next = order.filter((key) => !tabSet.has(key));
   next.splice(insertIndex, 0, ...tabs);
+  return next;
+}
+
+export function reorderGroupTabs(tabs, sourceKey, targetKey, side) {
+  if (
+    !Array.isArray(tabs)
+    || !tabs.includes(sourceKey)
+    || !tabs.includes(targetKey)
+    || sourceKey === targetKey
+  ) {
+    return [...(Array.isArray(tabs) ? tabs : [])];
+  }
+  const next = tabs.filter((key) => key !== sourceKey);
+  const index = next.indexOf(targetKey);
+  if (index < 0) return [...tabs];
+  next.splice(index + (side === 'after' ? 1 : 0), 0, sourceKey);
   return next;
 }

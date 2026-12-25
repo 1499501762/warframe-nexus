@@ -50,6 +50,17 @@ export function insertBesideInHorizontalGroups(groups, sourceKey, targetKey, sid
   return next;
 }
 
+export function replaceKeyInHorizontalGroups(groups, oldKey, newKey) {
+  if (!oldKey || !newKey || oldKey === newKey) return groups;
+  let changed = false;
+  const next = groups.map((group) => {
+    if (!group.includes(oldKey)) return [...group];
+    changed = true;
+    return group.map((key) => (key === oldKey ? newKey : key));
+  });
+  return changed ? next : groups;
+}
+
 export function moveKeyRelativeToBlock(order, sourceKey, targetKey, side, groups) {
   const block = horizontalGroupFor(groups, targetKey) || [targetKey];
   const next = order.filter((key) => key !== sourceKey);

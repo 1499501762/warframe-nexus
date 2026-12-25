@@ -57,6 +57,7 @@ import {
   nextGroupTab,
   normalizeGroups,
   removeModuleFromGroup,
+  reorderGroupTabs,
 } from '../layout-groups.js';
 import {
   horizontalGroupFor,
@@ -66,6 +67,7 @@ import {
   normalizeHorizontalGroups,
   packRowGroups,
   removeFromHorizontalGroups,
+  replaceKeyInHorizontalGroups,
 } from '../layout-rows.js';
 import {
   MAX_MODULE_HEIGHT,
@@ -1880,6 +1882,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (tabDrag) {
       if (Number.isFinite(event.clientX)) tabDrag.x = event.clientX;
       if (Number.isFinite(event.clientY)) tabDrag.y = event.clientY;
+      updateTabDropIndicator(tabDrag, tabDrag.x, tabDrag.y);
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
       event.preventDefault();
       return;
@@ -2679,12 +2682,114 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
   }
 
+  function clearTabDropIndicator() {
+    for (const button of document.querySelectorAll(
+      '.tab-group__tab.is-tab-drop-before, .tab-group__tab.is-tab-drop-after',
+    )) {
+      button.classList.remove('is-tab-drop-before', 'is-tab-drop-after');
+    }
+  }
+
+  function tabDropTarget(groupId, sourceKey, x, y) {
+    const ui = currentGroups.get(groupId);
+    const tablist = ui?.node.querySelector('.tab-group__tabs');
+    if (!ui || !tablist) return null;
+    const listRect = tablist.getBoundingClientRect();
+    if (x < listRect.left || x > listRect.right || y < listRect.top || y > listRect.bottom) {
+      return null;
+    }
+    const entries = [];
+    for (const [key, button] of ui.tabs.entries()) {
+      if (key === sourceKey) continue;
+      const rect = button.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) entries.push({ key, rect });
+    }
+    if (!entries.length) return null;
+    const rows = [];
+    for (const entry of entries) {
+      let row = rows.find((candidate) => Math.abs(candidate.top - entry.rect.top) < 4);
+      if (!row) {
+        row = { top: entry.rect.top, bottom: entry.rect.bottom, items: [] };
+        rows.push(row);
+      }
+      row.items.push(entry);
+      row.top = Math.min(row.top, entry.rect.top);
+      row.bottom = Math.max(row.bottom, entry.rect.bottom);
+    }
+    let bestRow = rows[0];
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const row of rows) {
+      const distance = y < row.top ? row.top - y : y > row.bottom ? y - row.bottom : 0;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestRow = row;
+      }
+    }
+    for (const entry of bestRow.items) {
+      if (x < entry.rect.left + entry.rect.width / 2) {
+        return { targetKey: entry.key, side: 'before' };
+      }
+    }
+    return { targetKey: bestRow.items[bestRow.items.length - 1].key, side: 'after' };
+  }
+
+  function updateTabDropIndicator(drag, x, y) {
+    clearTabDropIndicator();
+    if (!drag) return;
+    const drop = tabDropTarget(drag.groupId, drag.key, x, y);
+    if (!drop) return;
+    const button = currentGroups.get(drag.groupId)?.tabs.get(drop.targetKey);
+    if (!button) return;
+    button.classList.add(drop.side === 'before' ? 'is-tab-drop-before' : 'is-tab-drop-after');
+  }
+
+  function applyGroupTabOrder(group, nextTabs, focusKey = null) {
+    if (!group || !Array.isArray(nextTabs)) return false;
+    if (nextTabs.join('\u0000') === group.tabs.join('\u0000')) return false;
+    const oldAnchor = group.tabs[0];
+    const newAnchor = nextTabs[0];
+    if (oldAnchor !== newAnchor) {
+      const ui = currentGroups.get(group.id);
+      const oldModule = MODULE_BY_KEY.get(oldAnchor);
+      const newModule = MODULE_BY_KEY.get(newAnchor);
+      const columns = bodyGridColumns();
+      const currentWidth = ui?.node && oldModule && newModule
+        ? currentModuleWidth(ui.node, oldModule, columns)
+        : null;
+      if (Number.isInteger(currentWidth)) {
+        delete widthOverrides[oldAnchor];
+        widthOverrides[newAnchor] = clampModuleWidth(currentWidth, newModule);
+      }
+      const inheritedHeight = heightOverrides[oldAnchor];
+      delete heightOverrides[oldAnchor];
+      if (Number.isInteger(inheritedHeight)) heightOverrides[newAnchor] = inheritedHeight;
+      else delete heightOverrides[newAnchor];
+      horizontalGroups = replaceKeyInHorizontalGroups(horizontalGroups, oldAnchor, newAnchor);
+      saveLayoutWidths(widthOverrides);
+      saveLayoutHeights(heightOverrides);
+    }
+    group.tabs = nextTabs;
+    layoutOrder = groupTabsAtAnchor(layoutOrder, group.tabs, oldAnchor);
+    sanitizeHorizontalGroups();
+    saveTabGroups(groups);
+    pruneGroupRuntimes();
+    resetGroupRuntime(group);
+    syncGroupTicker();
+    commitLayoutChange();
+    if (focusKey) {
+      const button = currentGroups.get(group.id)?.tabs.get(focusKey);
+      requestAnimationFrame(() => button?.focus({ preventScroll: true }));
+    }
+    return true;
+  }
+
   function beginTabDrag(event, group, key) {
     if (dragKey || tabDrag || resizeState) {
       event.preventDefault();
       return;
     }
     event.stopPropagation();
+    clearTabDropIndicator();
     const ui = currentGroups.get(group.id);
     tabDrag = {
       groupId: group.id,
@@ -2707,6 +2812,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (!current || current.key !== key) return;
     tabDrag = null;
     current.button?.classList.remove('is-dragging');
+    clearTabDropIndicator();
     const eventHasPosition = Number.isFinite(event.clientX)
       && Number.isFinite(event.clientY)
       && (event.clientX !== 0 || event.clientY !== 0);
@@ -2717,8 +2823,18 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (!bar) return;
     const rect = bar.getBoundingClientRect();
     const insideBar = x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-    if (insideBar) return;
     const currentGroup = groups.find((group) => group.id === current.groupId);
+    if (insideBar) {
+      if (!currentGroup) return;
+      const drop = tabDropTarget(current.groupId, key, x, y);
+      if (!drop) return;
+      applyGroupTabOrder(
+        currentGroup,
+        reorderGroupTabs(currentGroup.tabs, key, drop.targetKey, drop.side),
+        key,
+      );
+      return;
+    }
     if (currentGroup) removeTabFromGroup(currentGroup, key);
   }
 
@@ -2781,6 +2897,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         gesture.ghost.style.left = `${moveEvent.clientX - gesture.offsetX}px`;
         gesture.ghost.style.top = `${moveEvent.clientY - gesture.offsetY}px`;
       }
+      updateTabDropIndicator(tabDrag, tabDrag.x, tabDrag.y);
       moveEvent.preventDefault();
     };
     const cleanup = () => {
@@ -2791,6 +2908,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       gesture.ghost = null;
       if (tabDrag && tabDrag.button === button) tabDrag = null;
       button.classList.remove('is-dragging');
+      clearTabDropIndicator();
       button.draggable = wasDraggable;
       tabPointerDrag = null;
     };

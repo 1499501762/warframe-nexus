@@ -8,6 +8,7 @@ import {
   normalizeHorizontalGroups,
   packRowGroups,
   removeFromHorizontalGroups,
+  replaceKeyInHorizontalGroups,
 } from '../public/js/layout-rows.js';
 
 const known = ['a', 'b', 'c', 'd', 'e'];
@@ -41,6 +42,14 @@ test('sources can join, move beside, and leave a horizontal row', () => {
     [['a', 'c']],
   );
   assert.deepEqual(removeFromHorizontalGroups([['a', 'b']], 'b'), []);
+});
+
+test('horizontal row membership follows a tab group anchor change', () => {
+  assert.deepEqual(
+    replaceKeyInHorizontalGroups([['a', 'c'], ['d', 'b']], 'a', 'b'),
+    [['b', 'c'], ['d', 'b']],
+  );
+  assert.deepEqual(replaceKeyInHorizontalGroups([['a', 'c']], 'a', 'a'), [['a', 'c']]);
 });
 
 test('layout order moves outside the target row for top/bottom drops', () => {
