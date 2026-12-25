@@ -8,7 +8,7 @@ import {
   dragHoldWithinTolerance,
   groupForModule,
   groupTabsAtAnchor,
-  isMergeZonePoint,
+  isCenterZonePoint,
   mergeGroupTarget,
   nextGroupTab,
   normalizeGroups,
@@ -92,15 +92,18 @@ test('group tabs can be normalized to stay contiguous after merging', () => {
   assert.deepEqual(groupTabsAtAnchor(['a', 'b', 'c'], ['b', 'c']), ['a', 'b', 'c']);
 });
 
-test('merge zones exclude an inset ring around each edge', () => {
+test('center zones use the supplied edge-band insets and leave the rest as center', () => {
   const rect = { left: 100, top: 50, width: 400, height: 300 };
-  assert.equal(isMergeZonePoint(rect, 300, 200), true);
-  assert.equal(isMergeZonePoint(rect, 110, 200), false);
-  assert.equal(isMergeZonePoint(rect, 490, 200), false);
-  assert.equal(isMergeZonePoint(rect, 300, 55), false);
-  assert.equal(isMergeZonePoint(rect, 300, 345), false);
-  assert.equal(isMergeZonePoint(rect, 300, 200, 0.3), true);
-  assert.equal(isMergeZonePoint({ left: 0, top: 0, width: 0, height: 0 }, 0, 0), false);
+  const insets = { top: 20, right: 20, bottom: 20, left: 20 };
+  assert.equal(isCenterZonePoint(rect, 300, 200, insets), true);
+  assert.equal(isCenterZonePoint(rect, 115, 200, insets), false);
+  assert.equal(isCenterZonePoint(rect, 115, 200, { ...insets, left: 10 }), true);
+  assert.equal(isCenterZonePoint(rect, 490, 200, insets), false);
+  assert.equal(isCenterZonePoint(rect, 300, 65, insets), false);
+  assert.equal(isCenterZonePoint(rect, 300, 345, insets), false);
+  assert.equal(isCenterZonePoint(rect, 101, 51, { top: 0, right: 0, bottom: 0, left: 0 }), true);
+  assert.equal(isCenterZonePoint(rect, 100, 50, { top: 0, right: 0, bottom: 0, left: 0 }), false);
+  assert.equal(isCenterZonePoint({ left: 0, top: 0, width: 0, height: 0 }, 0, 0), false);
 });
 
 test('drag hold tolerance accepts small movement only', () => {

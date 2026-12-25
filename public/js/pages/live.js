@@ -48,7 +48,7 @@ import {
 import {
   clampTabIntervalMs,
   DEFAULT_TAB_INTERVAL_MS,
-  isMergeZonePoint,
+  isCenterZonePoint,
   DRAG_HOLD_MS,
   dragHoldWithinTolerance,
   groupForModule,
@@ -2216,7 +2216,14 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   function isMergeZone(info) {
     if (!info || info.isList) return false;
     const rect = info.node.getBoundingClientRect();
-    return isMergeZonePoint(rect, dragPointerX, dragPointerY);
+    const style = getComputedStyle(info.node);
+    const px = (value) => Number.parseFloat(value) || 0;
+    return isCenterZonePoint(rect, dragPointerX, dragPointerY, {
+      top: px(style.borderTopWidth) + px(style.paddingTop),
+      right: px(style.borderRightWidth) + px(style.paddingRight),
+      bottom: px(style.borderBottomWidth) + px(style.paddingBottom),
+      left: px(style.borderLeftWidth) + px(style.paddingLeft),
+    });
   }
 
   function clearMergeCandidate() {
@@ -2285,6 +2292,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       window.clearTimeout(reorderHoldTimer);
       reorderHoldTimer = 0;
     }
+    reorderCandidate?.node.classList.remove('is-reorder-candidate');
+    reorderCandidate?.node.removeAttribute('data-reorder-after');
     reorderCandidate = null;
   }
 
@@ -2313,6 +2322,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       after,
       point,
     };
+    info.node.classList.add('is-reorder-candidate');
+    info.node.dataset.reorderAfter = after ? 'true' : 'false';
     reorderHoldTimer = window.setTimeout(() => {
       reorderHoldTimer = 0;
       const candidate = reorderCandidate;
@@ -2331,7 +2342,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         clearReorderCandidate();
         return;
       }
-      reorderCandidate = null;
+      clearReorderCandidate();
       previewReorder(dragKey, current.key, candidate.after);
       dragSettlePoint = { x: dragPointerX, y: dragPointerY };
     }, DRAG_HOLD_MS);

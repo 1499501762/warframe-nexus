@@ -1,18 +1,19 @@
 export const DEFAULT_TAB_INTERVAL_MS = 10_000;
 export const MIN_TAB_INTERVAL_MS = 3_000;
 export const MAX_TAB_INTERVAL_MS = 300_000;
-export const MERGE_ZONE_INSET = 0.2;
 export const DRAG_HOLD_MS = 300;
 export const DRAG_HOLD_TOLERANCE = 8;
 
-export function isMergeZonePoint(rect, x, y, inset = MERGE_ZONE_INSET) {
+export function isCenterZonePoint(rect, x, y, insets = {}) {
   if (!rect || !(Number(rect.width) > 0) || !(Number(rect.height) > 0)) return false;
-  const relativeX = (x - rect.left) / rect.width;
-  const relativeY = (y - rect.top) / rect.height;
-  return relativeX > inset
-    && relativeX < 1 - inset
-    && relativeY > inset
-    && relativeY < 1 - inset;
+  const left = Number.isFinite(Number(insets.left)) ? Number(insets.left) : 0;
+  const right = Number.isFinite(Number(insets.right)) ? Number(insets.right) : 0;
+  const top = Number.isFinite(Number(insets.top)) ? Number(insets.top) : 0;
+  const bottom = Number.isFinite(Number(insets.bottom)) ? Number(insets.bottom) : 0;
+  return x > rect.left + left
+    && x < rect.left + rect.width - right
+    && y > rect.top + top
+    && y < rect.top + rect.height - bottom;
 }
 
 export function dragHoldWithinTolerance(start, current, tolerance = DRAG_HOLD_TOLERANCE) {

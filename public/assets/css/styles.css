@@ -1984,6 +1984,49 @@ body.layout-editing {
   outline-offset: 4px;
 }
 
+.module.is-reorder-candidate::after,
+.layout-item.is-reorder-candidate::after {
+  position: absolute;
+  z-index: 9;
+  content: '';
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--accent-soft);
+  pointer-events: none;
+}
+
+.module.is-reorder-candidate::after {
+  right: 0.35rem;
+  left: 0.35rem;
+  height: 0.24rem;
+}
+
+.module.is-reorder-candidate[data-reorder-after='false']::after {
+  top: -0.48rem;
+}
+
+.module.is-reorder-candidate[data-reorder-after='true']::after {
+  bottom: -0.48rem;
+}
+
+.layout-item.is-reorder-candidate {
+  position: relative;
+}
+
+.layout-item.is-reorder-candidate::after {
+  top: 0.2rem;
+  bottom: 0.2rem;
+  width: 0.24rem;
+}
+
+.layout-item.is-reorder-candidate[data-reorder-after='false']::after {
+  left: -0.45rem;
+}
+
+.layout-item.is-reorder-candidate[data-reorder-after='true']::after {
+  right: -0.45rem;
+}
+
 .tab-group {
   display: flex;
   flex-direction: column;
