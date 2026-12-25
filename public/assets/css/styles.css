@@ -1751,7 +1751,6 @@ body.layout-editing {
   display: grid;
   place-items: center;
   padding: 0;
-  cursor: ew-resize;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -1778,6 +1777,7 @@ body.layout-editing {
   right: -0.45rem;
   bottom: 0.75rem;
   width: 0.9rem;
+  cursor: ew-resize;
 }
 
 .module-resize-handle--right::after {
@@ -1791,6 +1791,7 @@ body.layout-editing {
   width: 3.6rem;
   height: 1.25rem;
   transform: translateX(-50%);
+  cursor: ns-resize;
 }
 
 .module-resize-handle--bottom::after {
@@ -1803,9 +1804,117 @@ body.layout-editing {
 }
 
 .live-body.is-resizing {
-  cursor: ew-resize;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.live-body.is-resizing--width {
+  cursor: ew-resize;
+}
+
+.live-body.is-resizing--height {
+  cursor: ns-resize;
+}
+
+.module__content {
+  min-width: 0;
+}
+
+.module.has-custom-height {
+  display: flex;
+  flex-direction: column;
+}
+
+.module.has-custom-height > .section-heading {
+  flex: none;
+}
+
+.module.has-custom-height > .module__content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.module.has-custom-height.is-paged > .module__content {
+  scrollbar-width: none;
+}
+
+.module.has-custom-height.is-paged > .module__content::-webkit-scrollbar {
+  display: none;
+}
+
+.module-pager {
+  position: absolute;
+  z-index: 7;
+  right: 0.65rem;
+  bottom: 0.65rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.22rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.module-pager__button {
+  display: grid;
+  place-items: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.68rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.module-pager__button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.module-pager__button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.module-pager__button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.module-pager__status {
+  min-width: 2.35rem;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+@media (pointer: coarse) {
+  .module-resize-handle--right {
+    right: -0.65rem;
+    width: 1.3rem;
+  }
+
+  .module-resize-handle--bottom {
+    bottom: -0.8rem;
+    width: 4.4rem;
+    height: 1.9rem;
+  }
+
+  .module-pager__button {
+    width: 2.2rem;
+    height: 2.2rem;
+  }
 }
 
 .drag-ghost {

@@ -45,9 +45,17 @@ import {
   moduleWidthOptions,
   resizeWidthFromPointer,
 } from '../layout-width.js';
+import {
+  MAX_MODULE_HEIGHT,
+  MIN_MODULE_HEIGHT,
+  modulePageState,
+  modulePaginationActive,
+  resizeHeightFromPointer,
+} from '../layout-height.js';
 
 const LAYOUT_KEY = 'wf-nexus-worldstate-layout';
 const WIDTH_KEY = 'wf-nexus-worldstate-widths';
+const HEIGHT_KEY = 'wf-nexus-worldstate-heights';
 const ADAPTIVE_KEY = 'wf-nexus-worldstate-adaptive';
 const HIDDEN_KEY = 'wf-nexus-worldstate-hidden';
 const COMPLETED_KEY = WORLDSTATE_COMPLETED_KEY;
@@ -320,6 +328,40 @@ function loadLayoutWidths() {
 function saveLayoutWidths(widths) {
   try {
     localStorage.setItem(WIDTH_KEY, JSON.stringify(widths));
+  } catch {
+    // Storage may be unavailable (private mode / file:// restrictions).
+  }
+}
+
+function loadLayoutHeights() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(HEIGHT_KEY) || 'null');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      saveLayoutHeights({});
+      return {};
+    }
+    const heights = Object.fromEntries(
+      Object.entries(parsed)
+        .filter(([key, height]) => {
+          const module = MODULE_BY_KEY.get(key);
+          return module
+            && Number.isFinite(height)
+            && height >= MIN_MODULE_HEIGHT
+            && height <= MAX_MODULE_HEIGHT;
+        })
+        .map(([key, height]) => [key, Math.round(height)]),
+    );
+    saveLayoutHeights(heights);
+    return heights;
+  } catch {
+    saveLayoutHeights({});
+    return {};
+  }
+}
+
+function saveLayoutHeights(heights) {
+  try {
+    localStorage.setItem(HEIGHT_KEY, JSON.stringify(heights));
   } catch {
     // Storage may be unavailable (private mode / file:// restrictions).
   }
@@ -1569,6 +1611,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let masonryFrame = 0;
   const headingMetricCache = new Map();
   let widthOverrides = loadLayoutWidths();
+  let heightOverrides = loadLayoutHeights();
   let adaptiveLayout = loadAdaptiveLayout();
   let hiddenModules = loadHiddenModules();
   let completedModules = loadCompletedModules();
@@ -2406,41 +2449,215 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     return { columns, pitch: (width + gap) / columns };
   }
 
+  function moduleContentNode(node) {
+    return node?.querySelector(':scope > .module__content') || null;
+  }
+
+  function wrapModuleContents() {
+    for (const node of Object.values(currentModules || {})) {
+      if (!node || moduleContentNode(node)) continue;
+      const heading = node.querySelector(':scope > .section-heading');
+      const content = el('div', { class: 'module__content' });
+      for (const child of [...node.childNodes]) {
+        if (child === heading) continue;
+        content.append(child);
+      }
+      node.append(content);
+      content.addEventListener('scroll', () => {
+        if (node.classList.contains('is-paged')) updateModulePagerStatus(node);
+      }, { passive: true });
+    }
+  }
+
+  function applyModuleHeight(node, key) {
+    const height = heightOverrides[key];
+    if (Number.isInteger(height)) {
+      node.classList.add('has-custom-height');
+      node.style.height = `${height}px`;
+    } else {
+      node.classList.remove('has-custom-height');
+      node.style.height = '';
+    }
+  }
+
+  function applyModuleHeights() {
+    for (const [key, node] of Object.entries(currentModules || {})) {
+      if (node) applyModuleHeight(node, key);
+    }
+  }
+
+  function naturalModuleHeight(node) {
+    const previousHeight = node.style.height;
+    const hadHeight = node.classList.contains('has-custom-height');
+    const hadPager = node.classList.contains('is-paged');
+    node.classList.remove('has-custom-height', 'is-paged');
+    node.style.height = '';
+    const height = node.getBoundingClientRect().height;
+    if (hadHeight) {
+      node.classList.add('has-custom-height');
+      node.style.height = previousHeight;
+    }
+    if (hadPager) node.classList.add('is-paged');
+    return height;
+  }
+
+  function moduleLabel(node) {
+    const key = node?.dataset.moduleKey;
+    const module = key ? MODULE_BY_KEY.get(key) : null;
+    return module ? i18n.t(module.labelKey) : '';
+  }
+
+  function scrollModulePage(node, direction) {
+    const content = moduleContentNode(node);
+    if (!content) return;
+    const step = Math.max(1, content.clientHeight);
+    content.scrollBy({
+      top: direction * step,
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    });
+  }
+
+  function updateModulePagerStatus(node, pager = node.querySelector(':scope > .module-pager')) {
+    const content = moduleContentNode(node);
+    if (!content || !pager) return;
+    const state = modulePageState({
+      scrollTop: content.scrollTop,
+      clientHeight: content.clientHeight,
+      scrollHeight: content.scrollHeight,
+    });
+    const previous = pager.querySelector('.module-pager__button--previous');
+    const next = pager.querySelector('.module-pager__button--next');
+    const status = pager.querySelector('.module-pager__status');
+    if (status) status.textContent = `${state.page} / ${state.pages}`;
+    if (previous) previous.disabled = state.page <= 1;
+    if (next) next.disabled = state.page >= state.pages;
+    pager.dataset.page = String(state.page);
+    pager.dataset.pages = String(state.pages);
+  }
+
+  function createModulePager(node) {
+    const name = moduleLabel(node);
+    const pager = el('div', {
+      class: 'module-pager',
+      attrs: {
+        role: 'group',
+        'aria-label': name
+          ? i18n.t('layout.pagerGroupFor', { name })
+          : i18n.t('layout.pagerGroup'),
+      },
+    });
+    const previous = el('button', {
+      type: 'button',
+      class: 'module-pager__button module-pager__button--previous',
+      attrs: { 'aria-label': i18n.t('layout.pagerPrevious') },
+      text: '▲',
+    });
+    const next = el('button', {
+      type: 'button',
+      class: 'module-pager__button module-pager__button--next',
+      attrs: { 'aria-label': i18n.t('layout.pagerNext') },
+      text: '▼',
+    });
+    const status = el('span', { class: 'module-pager__status' });
+    previous.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      scrollModulePage(node, -1);
+    });
+    next.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      scrollModulePage(node, 1);
+    });
+    pager.addEventListener('pointerdown', (event) => event.stopPropagation());
+    pager.addEventListener('dragstart', (event) => event.preventDefault());
+    pager.append(previous, status, next);
+    node.append(pager);
+    return pager;
+  }
+
+  function updateModulePager(node) {
+    if (!node?.isConnected) return;
+    const content = moduleContentNode(node);
+    const pager = node.querySelector(':scope > .module-pager');
+    if (!node.classList.contains('has-custom-height') || !content) {
+      node.classList.remove('is-paged');
+      pager?.remove();
+      return;
+    }
+    if (!modulePaginationActive(content.scrollHeight, node.getBoundingClientRect().height)) {
+      node.classList.remove('is-paged');
+      pager?.remove();
+      return;
+    }
+    node.classList.add('is-paged');
+    updateModulePagerStatus(node, pager || createModulePager(node));
+  }
+
+  function syncAllModuleOverflow() {
+    for (const node of Object.values(currentModules || {})) {
+      if (node) updateModulePager(node);
+    }
+  }
+
   function createResizeHandle(key, node, edge) {
     const handle = el('span', {
       class: `module-resize-handle module-resize-handle--${edge}`,
       attrs: { 'aria-hidden': 'true' },
     });
-    handle.addEventListener('pointerdown', (event) => startModuleResize(event, key, node, handle));
+    handle.addEventListener('pointerdown', (event) => startModuleResize(event, key, node, handle, edge));
     return handle;
   }
 
-  function startModuleResize(event, key, node, handle) {
+  function startModuleResize(event, key, node, handle, edge) {
     if (!editorOpen || dragKey || resizeState) return;
     if (event.isPrimary === false) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const module = MODULE_BY_KEY.get(key);
-    if (!module || module.span !== 'flex') return;
+    if (!module) return;
+    const pointerType = event.pointerType || 'mouse';
+    let mode = edge === 'right'
+      ? 'width'
+      : edge === 'bottom'
+        ? (pointerType === 'mouse' ? 'height' : 'auto')
+        : null;
+    if (!mode) return;
+    if (mode === 'width' && module.span !== 'flex') return;
+    if (mode === 'auto' && module.span !== 'flex') mode = 'height';
     event.preventDefault();
     event.stopPropagation();
     const { columns, pitch } = layoutColumnPitch();
-    if (!Number.isFinite(pitch) || pitch <= 0) return;
+    if (mode !== 'height' && (!Number.isFinite(pitch) || pitch <= 0)) {
+      if (mode === 'auto') mode = 'height';
+      else return;
+    }
     const startWidth = currentModuleWidth(node, module, columns);
+    const defaultHeight = naturalModuleHeight(node);
+    const startHeight = Number.isInteger(heightOverrides[key])
+      ? heightOverrides[key]
+      : defaultHeight;
     const startX = event.clientX;
+    const startY = event.clientY;
     const pointerId = event.pointerId;
-    const originalOverride = widthOverrides[key];
+    const originalWidthOverride = widthOverrides[key];
+    const originalHeightOverride = heightOverrides[key];
     const state = {
       key,
       node,
       handle,
       pointerId,
       module,
-      originalOverride,
+      mode,
+      originalWidthOverride,
+      originalHeightOverride,
       cleanup: null,
     };
     resizeState = state;
     node.classList.add('is-resizing');
     body.classList.add('is-resizing');
+    if (mode !== 'auto') {
+      body.classList.add(`is-resizing--${mode}`);
+    }
     node.draggable = false;
     try {
       handle.setPointerCapture?.(pointerId);
@@ -2454,22 +2671,43 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       select.value = Number.isInteger(width) ? String(width) : 'auto';
     };
     const applyWidth = (width) => {
-      if (width === startWidth && originalOverride === undefined) delete widthOverrides[key];
+      if (width === startWidth && originalWidthOverride === undefined) delete widthOverrides[key];
       else widthOverrides[key] = width;
       updateSelect(widthOverrides[key]);
-      scheduleMasonry();
+    };
+    const applyHeight = (result) => {
+      if (result.auto) delete heightOverrides[key];
+      else heightOverrides[key] = result.height;
+      applyModuleHeight(node, key);
     };
     const move = (moveEvent) => {
       if (moveEvent.pointerId !== pointerId) return;
       moveEvent.preventDefault();
-      const width = resizeWidthFromPointer({
-        startWidth,
-        deltaX: moveEvent.clientX - startX,
-        columnPitch: pitch,
-        module,
-        columns,
-      });
-      applyWidth(width);
+      const deltaX = moveEvent.clientX - startX;
+      const deltaY = moveEvent.clientY - startY;
+      if (state.mode === 'auto') {
+        if (Math.max(Math.abs(deltaX), Math.abs(deltaY)) < 6) return;
+        state.mode = Math.abs(deltaX) > Math.abs(deltaY) ? 'width' : 'height';
+        body.classList.remove('is-resizing--width', 'is-resizing--height');
+        body.classList.add(`is-resizing--${state.mode}`);
+      }
+      if (state.mode === 'width') {
+        const width = resizeWidthFromPointer({
+          startWidth,
+          deltaX,
+          columnPitch: pitch,
+          module,
+          columns,
+        });
+        applyWidth(width);
+      } else if (state.mode === 'height') {
+        applyHeight(resizeHeightFromPointer({
+          startHeight,
+          deltaY,
+          defaultHeight,
+        }));
+      }
+      scheduleMasonry();
     };
     const onKeyDown = (keyEvent) => {
       if (keyEvent.key !== 'Escape') return;
@@ -2508,21 +2746,30 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     const { key, node } = state;
     state.cleanup?.();
     node.classList.remove('is-resizing');
-    body.classList.remove('is-resizing');
+    body.classList.remove('is-resizing', 'is-resizing--width', 'is-resizing--height');
     if (node.isConnected) node.draggable = Boolean(editorOpen);
-    const changed = widthOverrides[key] !== state.originalOverride;
+    const widthChanged = widthOverrides[key] !== state.originalWidthOverride;
+    const heightChanged = heightOverrides[key] !== state.originalHeightOverride;
     if (!commit) {
-      if (state.originalOverride === undefined) delete widthOverrides[key];
-      else widthOverrides[key] = state.originalOverride;
+      if (state.originalWidthOverride === undefined) delete widthOverrides[key];
+      else widthOverrides[key] = state.originalWidthOverride;
+      if (state.originalHeightOverride === undefined) delete heightOverrides[key];
+      else heightOverrides[key] = state.originalHeightOverride;
+      applyModuleHeight(node, key);
       scheduleMasonry();
       const select = layoutList.querySelector(`[data-layout-key="${key}"] .layout-width__select`);
       if (select) select.value = Number.isInteger(widthOverrides[key]) ? String(widthOverrides[key]) : 'auto';
       return;
     }
-    if (changed) {
+    if (widthChanged) {
       saveLayoutWidths(widthOverrides);
+    }
+    if (heightChanged) {
+      saveLayoutHeights(heightOverrides);
+    }
+    if (widthChanged || heightChanged) {
       announceSaved();
-      renderLayoutEditor();
+      if (widthChanged) renderLayoutEditor();
     }
   }
 
@@ -2551,6 +2798,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       masonryFrame = 0;
       if (adaptiveLayout) applyMasonry();
       else applyStandardLayout();
+      syncAllModuleOverflow();
     });
   }
 
@@ -2703,23 +2951,27 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     }
     body.classList.toggle('is-fixed', !adaptiveLayout);
     syncModuleEditing();
+    applyModuleHeights();
     if (!body.isConnected) {
       scheduleMasonry();
       return;
     }
     if (adaptiveLayout) applyMasonry();
     else applyStandardLayout();
+    syncAllModuleOverflow();
   }
 
   resetLayoutButton.addEventListener('click', () => {
     const restored = Object.keys(completedModules);
     layoutOrder = [...DEFAULT_LAYOUT];
     widthOverrides = {};
+    heightOverrides = {};
     adaptiveLayout = true;
     hiddenModules.clear();
     completedModules = {};
     saveLayoutOrder(layoutOrder);
     saveLayoutWidths(widthOverrides);
+    saveLayoutHeights(heightOverrides);
     saveAdaptiveLayout(adaptiveLayout);
     saveHiddenModules(hiddenModules);
     saveCompletedModules(completedModules);
@@ -2834,6 +3086,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       fissuresStorm: renderFissureModule(currentModel, i18n, loc, 'fissuresStorm', 'storm', 'section.fissuresStorm'),
     };
     attachModuleActions();
+    wrapModuleContents();
   }
 
   function renderBody({ preserveScroll = false } = {}) {

@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  clampModuleHeight,
+  modulePageState,
+  modulePaginationActive,
+  resizeHeightFromPointer,
+} from '../public/js/layout-height.js';
+
+test('module height bounds clamp safely around the configured minimum and maximum', () => {
+  assert.equal(clampModuleHeight(200), 200);
+  assert.equal(clampModuleHeight(20), 96);
+  assert.equal(clampModuleHeight(9999), 9999);
+  assert.equal(clampModuleHeight(20000), 12000);
+  assert.equal(clampModuleHeight(Number.NaN), 96);
+  assert.equal(clampModuleHeight(160.6), 161);
+});
+
+test('height dragging snaps to the natural height and otherwise clamps the result', () => {
+  assert.deepEqual(resizeHeightFromPointer({
+    startHeight: 400,
+    deltaY: 0,
+    defaultHeight: 405,
+    snap: 12,
+  }), { height: 405, auto: true });
+  assert.deepEqual(resizeHeightFromPointer({
+    startHeight: 400,
+    deltaY: 20,
+    defaultHeight: 405,
+    snap: 12,
+  }), { height: 420, auto: false });
+  assert.deepEqual(resizeHeightFromPointer({
+    startHeight: 400,
+    deltaY: -20,
+    defaultHeight: 400,
+    snap: 12,
+  }), { height: 380, auto: false });
+  assert.deepEqual(resizeHeightFromPointer({
+    startHeight: 100,
+    deltaY: -100,
+    defaultHeight: 300,
+  }), { height: 96, auto: false });
+  assert.deepEqual(resizeHeightFromPointer({
+    startHeight: 1900,
+    deltaY: 11000,
+    defaultHeight: 300,
+  }), { height: 12000, auto: false });
+});
+
+test('pagination starts when content length reaches twice the module height', () => {
+  assert.equal(modulePaginationActive(800, 400), true);
+  assert.equal(modulePaginationActive(799, 400), false);
+  assert.equal(modulePaginationActive(400, 400), false);
+  assert.equal(modulePaginationActive(300, 0), false);
+});
+
+test('page state reports pages and clamps at both ends', () => {
+  assert.deepEqual(modulePageState({ scrollTop: 0, clientHeight: 200, scrollHeight: 800 }), {
+    page: 1,
+    pages: 4,
+  });
+  assert.deepEqual(modulePageState({ scrollTop: 200, clientHeight: 200, scrollHeight: 800 }), {
+    page: 2,
+    pages: 4,
+  });
+  assert.deepEqual(modulePageState({ scrollTop: 600, clientHeight: 200, scrollHeight: 800 }), {
+    page: 4,
+    pages: 4,
+  });
+  assert.deepEqual(modulePageState({ scrollTop: 9999, clientHeight: 200, scrollHeight: 800 }), {
+    page: 4,
+    pages: 4,
+  });
+  assert.deepEqual(modulePageState({ scrollTop: 0, clientHeight: 0, scrollHeight: 0 }), {
+    page: 1,
+    pages: 1,
+  });
+});
