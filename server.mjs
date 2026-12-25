@@ -10,7 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { loadOfficialWorldstate } from './src/official.mjs';
-import { bundledWeaponStores, fetchWikiWeaponStores } from './src/wiki-weapon-stores.mjs';
+import { bundledWeaponStores, fetchVendorWeaponStores } from './src/vendor-rotation.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -22,8 +22,8 @@ const FRESH_MIN_INTERVAL_MS = readIntEnv('WF_FRESH_MIN_INTERVAL_MS', 5_000);
 const FAILURE_BASE_MS = 15_000;
 const FAILURE_MAX_MS = 300_000;
 const STATIC_CACHE_LIMIT = 128;
-const WIKI_STORES_TTL_MS = 30 * 60 * 1000;
-const WIKI_STORES_FAILURE_MS = 5 * 60 * 1000;
+const VENDOR_STORES_TTL_MS = 30 * 60 * 1000;
+const VENDOR_STORES_FAILURE_MS = 5 * 60 * 1000;
 const allowedOrigins = new Set(
   (process.env.WF_ALLOWED_ORIGINS || [
     'https://zjm960929.github.io',
@@ -328,7 +328,7 @@ function fallbackWeaponStores(now, error) {
     cacheUntilMs: 0,
     lastAttemptAtMs: now,
     failureCount: 1,
-    cooldownUntil: now + WIKI_STORES_FAILURE_MS,
+    cooldownUntil: now + VENDOR_STORES_FAILURE_MS,
     error: error?.message || null,
   };
 }
@@ -350,7 +350,7 @@ async function getWeaponStores({ fresh = false } = {}) {
   const previous = weaponStoresEntry;
   weaponStoresInflight = (async () => {
     try {
-      const data = await fetchWikiWeaponStores({ now });
+      const data = await fetchVendorWeaponStores({ now });
       const fetchedAtMs = Date.now();
       const nextReset = Math.min(
         Date.parse(data.tenet.resetsAt),
@@ -358,10 +358,10 @@ async function getWeaponStores({ fresh = false } = {}) {
       );
       weaponStoresEntry = {
         data,
-        source: 'wiki.warframe.com',
+        source: 'warframe-vendor-rotation-public',
         snapshot: null,
         fetchedAtMs,
-        cacheUntilMs: Math.min(fetchedAtMs + WIKI_STORES_TTL_MS, nextReset),
+        cacheUntilMs: Math.min(fetchedAtMs + VENDOR_STORES_TTL_MS, Number.isFinite(nextReset) && nextReset > fetchedAtMs ? nextReset : Infinity),
         lastAttemptAtMs: fetchedAtMs,
         failureCount: 0,
         cooldownUntil: 0,
@@ -371,7 +371,7 @@ async function getWeaponStores({ fresh = false } = {}) {
     } catch (error) {
       const failureCount = (previous?.failureCount || 0) + 1;
       const cooldownUntil = Date.now() + Math.min(
-        WIKI_STORES_FAILURE_MS * 2 ** Math.min(failureCount - 1, 4),
+        VENDOR_STORES_FAILURE_MS * 2 ** Math.min(failureCount - 1, 4),
         60 * 60 * 1000,
       );
       weaponStoresEntry = {
@@ -379,7 +379,7 @@ async function getWeaponStores({ fresh = false } = {}) {
         failureCount,
         lastAttemptAtMs: Date.now(),
         cooldownUntil,
-        error: error.message || 'Wiki weapon-store request failed',
+        error: error.message || 'Weapon-store request failed',
       };
       return weaponStoresEnvelope(weaponStoresEntry, 'stale', Date.now());
     } finally {

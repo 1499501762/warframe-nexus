@@ -26,6 +26,11 @@ language data are served from this project, and model files are cached locally
 after first use. The Electron distribution includes Electron's and Chromium's
 license notices in its packaged runtime.
 
+Weapon-store rotation data for the Tenet and Coda offers is read from the
+project-maintained public dataset at
+<https://github.com/1499501762/warframe-vendor-rotation-public>. Its expiry
+timestamps follow the four-day UTC vendor rotations.
+
 Warframe game data, names, and assets are property of Digital Extremes. This is
 an unofficial fan project and is not affiliated with Digital Extremes.
 

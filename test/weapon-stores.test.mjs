@@ -22,13 +22,18 @@ test('weapon store snapshots contain the current Tenet and Coda offers', () => {
   const coda = Object.fromEntries(WEAPON_STORES.coda.offers.map((offer) => [offer.en, offer]));
   assert.equal(WEAPON_STORES.tenet.offers.length, 5);
   assert.equal(WEAPON_STORES.coda.offers.length, 7);
-  assert.equal(Object.keys(WEAPON_NAME_ZH).length, 18);
+  assert.equal(Object.keys(WEAPON_NAME_ZH).length, 19);
   assert.equal(WEAPON_NAME_ZH['Coda Mire'], '终幕·米尔');
   assert.equal(WEAPON_NAME_ZH['Coda Motovore'], '终幕·噬轮');
+  assert.equal(WEAPON_NAME_ZH['Dual Coda Torxica'], '终幕·孢蚀双枪');
   assert.equal(WEAPON_STORES.coda.batch, 'B');
   assert.deepEqual(
     { element: tenet['Tenet Ferrox'].element, bonus: tenet['Tenet Ferrox'].bonus },
     { element: 'Heat', bonus: 31 },
+  );
+  assert.deepEqual(
+    { element: tenet['Tenet Grigori'].element, bonus: tenet['Tenet Grigori'].bonus },
+    { element: 'Magnetic', bonus: 39.1 },
   );
   assert.deepEqual(
     { element: tenet['Tenet Exec'].element, bonus: tenet['Tenet Exec'].bonus },

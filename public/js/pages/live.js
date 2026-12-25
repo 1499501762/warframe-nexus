@@ -765,6 +765,8 @@ function renderWeaponStore(storeKey, i18n, loc, remoteStores = null) {
     || './assets/icons/elements/';
   const remoteOffers = remoteStores?.[storeKey]?.offers;
   const offers = Array.isArray(remoteOffers) && remoteOffers.length ? remoteOffers : store.offers;
+  const resetsAt = remoteStores?.[storeKey]?.resetsAt
+    || nextWeaponStoreReset(storeKey).toISOString();
   const rows = offers.map((offer) => {
     const element = loc.element(offer.element);
     const icon = new URL(`${iconBase}${WEAPON_ELEMENT_ICONS[offer.element]}`, document.baseURI).href;
@@ -792,7 +794,7 @@ function renderWeaponStore(storeKey, i18n, loc, remoteStores = null) {
   }, ...rows));
   sectionNode.querySelector('.section-heading')?.append(
     el('span', { class: 'module-countdown' },
-      timeElement(i18n, nextWeaponStoreReset(storeKey).toISOString()),
+      timeElement(i18n, resetsAt),
     ),
   );
   return sectionNode;
@@ -2716,7 +2718,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       remoteWeaponStores = next;
       if (currentModel) renderBody({ preserveScroll: true });
     }).catch(() => {
-      // The bundled offers remain visible when Render or the Wiki is unavailable.
+      // The bundled offers remain visible when the store data endpoint is unavailable.
     }).finally(() => {
       weaponStoresLoading = false;
     });
