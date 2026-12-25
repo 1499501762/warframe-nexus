@@ -3396,90 +3396,62 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   function scrollModulePage(node, direction) {
     const content = moduleContentNode(node);
     if (!content) return;
-    const target = modulePageScrollTarget({
+    const pageTarget = modulePageScrollTarget({
       scrollTop: content.scrollTop,
       clientHeight: content.clientHeight,
       scrollHeight: content.scrollHeight,
     }, direction);
+    const target = pagedContentSnapTarget(node, pageTarget) ?? pageTarget;
     content.scrollTo({
       top: target,
       behavior: prefersReducedMotion() ? 'auto' : 'smooth',
     });
   }
 
-  function isContentSnapBlock(element) {
-    if (!element) return false;
-    const display = getComputedStyle(element).display;
-    return display !== 'none' && display !== 'inline' && display !== 'contents';
-  }
-
-  function contentSnapUnit(element, content, viewportHeight) {
-    let current = element;
-    let firstBlock = null;
-    let fitting = null;
-    let repeated = null;
-    while (current && current !== content) {
-      if (content.contains(current) && isContentSnapBlock(current)) {
-        if (!firstBlock) firstBlock = current;
-        const height = current.getBoundingClientRect().height;
-        if (height > 0 && height <= viewportHeight + 0.5) {
-          fitting = current;
-          const parent = current.parentElement;
-          if (parent) {
-            let sharesTag = false;
-            for (const sibling of parent.children) {
-              if (
-                sibling === current
-                || sibling.tagName !== current.tagName
-                || (sibling.getAttribute('class') || '') !== (current.getAttribute('class') || '')
-              ) {
-                continue;
-              }
-              const style = getComputedStyle(sibling);
-              if (style.display === 'none' || style.visibility === 'hidden') continue;
-              sharesTag = true;
-              break;
-            }
-            if (sharesTag) repeated = current;
-          }
-        }
-      }
-      current = current.parentElement;
-    }
-    return { fit: repeated || fitting, tall: firstBlock };
-  }
-
-  function contentSnapTop(content, unit) {
-    const contentRect = content.getBoundingClientRect();
-    const unitRect = unit.getBoundingClientRect();
-    const top = content.scrollTop + unitRect.top - (contentRect.top + content.clientTop);
-    return Math.max(0, Math.min(Math.max(0, content.scrollHeight - content.clientHeight), top));
-  }
-
-  function pagedContentSnapTarget(node) {
+  function pagedContentSnapTarget(node, position) {
     const content = moduleContentNode(node);
     if (!content) return null;
     const viewportHeight = content.clientHeight;
     if (!(viewportHeight > 0)) return null;
-    const rect = content.getBoundingClientRect();
-    const yOffsets = [1, 4, 8, 12, 16, 24, 32, 48];
-    const xRatios = [0.5, 0.25, 0.75, 0.1, 0.9];
-    let tallTarget = null;
-    for (const offset of yOffsets) {
-      if (offset >= viewportHeight) break;
-      const y = rect.top + content.clientTop + offset;
-      for (const ratio of xRatios) {
-        const x = rect.left + content.clientLeft + rect.width * ratio;
-        for (const hit of document.elementsFromPoint(x, y)) {
-          if (!content.contains(hit) || hit === content) continue;
-          const { fit, tall } = contentSnapUnit(hit, content, viewportHeight);
-          if (fit) return contentSnapTop(content, fit);
-          if (tall && tallTarget === null) tallTarget = contentSnapTop(content, tall);
-          break;
+    const maxScroll = Math.max(0, content.scrollHeight - content.clientHeight);
+    const target = Math.max(0, Math.min(maxScroll, Number(position) || 0));
+    if (target >= maxScroll - 0.5) return maxScroll;
+    const contentTop = content.getBoundingClientRect().top + content.clientTop;
+    const scrollTop = content.scrollTop;
+    const units = [];
+    const visit = (parent) => {
+      for (const child of parent.children) {
+        const style = getComputedStyle(child);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        const rect = child.getBoundingClientRect();
+        if (!(rect.height > 0)) continue;
+        const display = style.display;
+        if (
+          display !== 'inline'
+          && display !== 'contents'
+          && rect.height <= viewportHeight + 0.5
+        ) {
+          const top = scrollTop + rect.top - contentTop;
+          units.push({ top, bottom: top + rect.height });
+          continue;
         }
+        visit(child);
       }
+    };
+    visit(content);
+    if (!units.length) return null;
+    let covering = null;
+    let next = null;
+    let last = null;
+    for (const unit of units) {
+      if (unit.top <= target + 0.5 && unit.bottom > target + 0.5) {
+        if (!covering || unit.top > covering.top) covering = unit;
+      }
+      if (unit.top > target + 0.5 && (!next || unit.top < next.top)) next = unit;
+      if (!last || unit.top > last.top) last = unit;
     }
-    return tallTarget;
+    const chosen = covering || next || last;
+    return chosen ? Math.max(0, Math.min(maxScroll, chosen.top)) : null;
   }
 
   function snapModuleContentScroll(node) {
@@ -3494,7 +3466,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     const pageHeight = content.clientHeight;
     if (!(pageHeight > 0)) return;
     if (content.scrollTop >= content.scrollHeight - pageHeight - 0.5) return;
-    const target = pagedContentSnapTarget(node);
+    const target = pagedContentSnapTarget(node, content.scrollTop);
     if (target === null) return;
     if (Math.abs(content.scrollTop - target) < 1) return;
     content.scrollTo({
