@@ -1668,8 +1668,6 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let mergeCandidate = null;
   let mergeHoldTimer = 0;
   let reorderCandidate = null;
-  let reorderHoldTimer = 0;
-  let dragSettlePoint = null;
   let tabDrag = null;
   let tabPointerDrag = null;
   const AUTO_SCROLL_EDGE = 96;
@@ -2288,10 +2286,6 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function clearReorderCandidate() {
-    if (reorderHoldTimer) {
-      window.clearTimeout(reorderHoldTimer);
-      reorderHoldTimer = 0;
-    }
     reorderCandidate?.node.classList.remove('is-reorder-candidate');
     reorderCandidate?.node.removeAttribute('data-reorder-after');
     reorderCandidate = null;
@@ -2305,13 +2299,11 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function startReorderCandidate(info, after) {
-    const point = { x: dragPointerX, y: dragPointerY };
     if (
       reorderCandidate
       && reorderCandidate.key === info.key
       && reorderCandidate.node === info.node
       && reorderCandidate.after === after
-      && dragHoldWithinTolerance(reorderCandidate.point, point)
     ) {
       return;
     }
@@ -2320,45 +2312,13 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       key: info.key,
       node: info.node,
       after,
-      point,
     };
     info.node.classList.add('is-reorder-candidate');
     info.node.dataset.reorderAfter = after ? 'true' : 'false';
-    reorderHoldTimer = window.setTimeout(() => {
-      reorderHoldTimer = 0;
-      const candidate = reorderCandidate;
-      if (!candidate || !dragKey) {
-        clearReorderCandidate();
-        return;
-      }
-      const current = resolveDragTarget(document.elementFromPoint(dragPointerX, dragPointerY));
-      if (
-        !current
-        || current.key !== candidate.key
-        || current.node !== candidate.node
-        || (!current.isList && canMergeWith(current) && isMergeZone(current))
-        || reorderAfterFor(current) !== candidate.after
-      ) {
-        clearReorderCandidate();
-        return;
-      }
-      clearReorderCandidate();
-      previewReorder(dragKey, current.key, candidate.after);
-      dragSettlePoint = { x: dragPointerX, y: dragPointerY };
-    }, DRAG_HOLD_MS);
   }
 
   function previewAtPoint() {
     if (!dragKey) return;
-    if (dragSettlePoint) {
-      if (dragHoldWithinTolerance(
-        dragSettlePoint,
-        { x: dragPointerX, y: dragPointerY },
-      )) {
-        return;
-      }
-      dragSettlePoint = null;
-    }
     const info = resolveDragTarget(document.elementFromPoint(dragPointerX, dragPointerY));
     if (!info) {
       clearMergeCandidate();
@@ -2512,13 +2472,17 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function endDrag(commit = true) {
+    if (!dragKey) return;
     const sourceKey = dragKey;
     const target = commit ? mergeTarget : null;
+    const reorder = commit && !target ? reorderCandidate : null;
     clearMergeCandidate();
     clearReorderCandidate();
-    dragSettlePoint = null;
     if (target) restorePreviewOrder();
-    else if (commit) savePreview();
+    else if (reorder) {
+      previewReorder(sourceKey, reorder.key, reorder.after);
+      savePreview();
+    } else if (commit) savePreview();
     if (mergeTarget?.node) mergeTarget.node.classList.remove('is-merge-target');
     mergeTarget = null;
     if (pointerDragCleanup) {
@@ -2539,7 +2503,6 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   function startDragState(key, node, clientX, clientY) {
     clearMergeCandidate();
     clearReorderCandidate();
-    dragSettlePoint = null;
     if (mergeTarget?.node) mergeTarget.node.classList.remove('is-merge-target');
     mergeTarget = null;
     dragKey = key;
@@ -2755,17 +2718,21 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       previewAtPoint();
       endDrag(true);
     };
+    const cancelPointerDrag = (endEvent) => {
+      if (endEvent.pointerId !== pointerId) return;
+      endDrag(false);
+    };
     pointerDragCleanup = () => {
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', finishPointerDrag);
-      document.removeEventListener('pointercancel', finishPointerDrag);
+      document.removeEventListener('pointercancel', cancelPointerDrag);
       ghost.remove();
       handle.draggable = handleWasDraggable;
       if (editorOpen) node.draggable = true;
     };
     document.addEventListener('pointermove', move, { passive: false });
     document.addEventListener('pointerup', finishPointerDrag);
-    document.addEventListener('pointercancel', finishPointerDrag);
+    document.addEventListener('pointercancel', cancelPointerDrag);
   }
 
   function markDrop(event, node, key) {
@@ -2918,7 +2885,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         (event) => startPointerDrag(event, key, item),
       );
       item.addEventListener('dragstart', (event) => beginDrag(event, key, item));
-      item.addEventListener('dragend', () => endDrag(true));
+      item.addEventListener('dragend', () => endDrag(false));
       item.addEventListener('dragover', (event) => markDrop(event, item, key));
       item.addEventListener('drop', (event) => dropOn(event, item, key));
       item.addEventListener('keydown', (event) => keyboardReorder(event, key));
@@ -3610,7 +3577,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     node.classList.add('module--editing');
     if (node.dataset.dragBound !== '1') {
       node.addEventListener('dragstart', (event) => beginDrag(event, key, node));
-      node.addEventListener('dragend', () => endDrag(true));
+      node.addEventListener('dragend', () => endDrag(false));
       node.addEventListener('dragover', (event) => markDrop(event, node, key));
       node.addEventListener('drop', (event) => dropOn(event, node, key));
       node.dataset.dragBound = '1';
