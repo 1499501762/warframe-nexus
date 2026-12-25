@@ -113,6 +113,19 @@ const NAMESPACE_SCORES = [
   [/\/Menu\/CraftingComponent_/, 90],
   [/\/Primes\/CraftingComponent_/, 90],
   [/\/Items\//, 85],
+  // Some official mod names (for example Primed Chilling Grasp) only exist
+  // under /Upgrades rather than /Items. Keep this below the dedicated item,
+  // weapon, and mission namespaces so existing higher-priority strings win.
+  [/\/Upgrades\//, 75],
+];
+
+// Item names also live in cosmetic, decoration, storefront, and other
+// non-gameplay namespaces. Those namespaces contain a lot of unrelated prose,
+// so only recognized name-shaped keys participate as a low-priority fallback
+// when no dedicated namespace above already supplies the string.
+const NAME_FALLBACK_SCORES = [
+  [/(?:Name\d*|NameNoIcon|NameShort|NameHARD)$/, 40],
+  [/\/CapturaScenes\/Photobooth[^/]*(?<!Desc)$/, 40],
 ];
 
 const NAMESPACE_DENY = [
@@ -123,14 +136,18 @@ const NAMESPACE_DENY = [
   /\/Changyou\//,
   /\/Quest/,
   /\/Dojo/,
-  /\/CapturaScenes\//,
   /\/PrimeStore\//,
 ];
 
-function scoreRow(key, en, zh) {
+function scoreRow(key, en, zh, fallbackName = false) {
   let score = 0;
   for (const [re, value] of NAMESPACE_SCORES) {
     if (re.test(key)) score += value;
+  }
+  if (fallbackName) {
+    for (const [re, value] of NAME_FALLBACK_SCORES) {
+      if (re.test(key)) score += value;
+    }
   }
   if (NAMESPACE_DENY.some((re) => re.test(key))) score -= 200;
   if (/Name$|Name_|Title$|_Title$/.test(key)) score += 20;
@@ -141,10 +158,10 @@ function scoreRow(key, en, zh) {
   return score;
 }
 
-function addCandidate(map, key, en, zh) {
+function addCandidate(map, key, en, zh, fallbackName = false) {
   if (!isUsable(en, zh)) return;
   const normalized = normalize(en);
-  const score = scoreRow(key, en, zh);
+  const score = scoreRow(key, en, zh, fallbackName);
   const previous = map.get(normalized);
   if (!previous || score > previous.score) {
     map.set(normalized, { key, en, zh, score });
@@ -410,12 +427,14 @@ function main() {
 
   for (const row of rows) {
     if (NAMESPACE_DENY.some((re) => re.test(row.key))) continue;
-    if (!NAMESPACE_SCORES.some(([re]) => re.test(row.key))) continue;
-    addTemplate(templates, row.key, row.en, row.zh);
+    const primary = NAMESPACE_SCORES.some(([re]) => re.test(row.key));
+    const fallbackName = !primary && NAME_FALLBACK_SCORES.some(([re]) => re.test(row.key));
+    if (!primary && !fallbackName) continue;
+    if (primary) addTemplate(templates, row.key, row.en, row.zh);
     if (!isUsable(row.en, row.zh)) continue;
-    addInternalName(row);
-    addCandidate(all, row.key, row.en, row.zh);
-    addCandidate(allowed, row.key, row.en, row.zh);
+    if (primary) addInternalName(row);
+    addCandidate(all, row.key, row.en, row.zh, fallbackName);
+    addCandidate(allowed, row.key, row.en, row.zh, fallbackName);
   }
 
   // Event names are rendered verbatim by the worldstate 活动 module, but DE

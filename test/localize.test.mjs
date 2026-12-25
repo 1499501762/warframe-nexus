@@ -82,6 +82,35 @@ test('official names and grouped numbers stay localized and ungrouped', () => {
   assert.doesNotMatch(loc.item('1,234,567 Credits'), /\d,\d/);
 });
 
+test('Primed mod names from the official Upgrades namespace are localized', () => {
+  assert.equal(terms.strings['primed chilling grasp'], '急冻控场 Prime');
+  assert.equal(loc.item('Primed Chilling Grasp'), '急冻控场 Prime');
+});
+
+test('official item names from cosmetic and storefront namespaces are localized', () => {
+  const samples = {
+    "Ki'teer Solstice Syandana": 'Ki\'Teer 冬至披饰',
+    'Desert Skate Floof': '沙漠鳐鱼玩偶',
+    'Xaku Prex': 'Xaku Prex 卡牌',
+    "Ki'teer Moa Pet Skin": 'Ki\'Teer 恐鸟宠物外观',
+    'Mulciber Shoulder Plate': '熔铸肩甲',
+    "Ki'Teer Reverence Ephemera": 'Ki\'Teer 尊崇幻纹',
+    'Koumei Dice Glyph': 'Koumei 掷骰浮印',
+    'Inaros Tomb Scene': 'Inaros 古墓场景',
+    "Ki'teer Atmos Earpiece": 'Ki\'Teer 大气耳饰',
+    'Domus Syandana': '家宅披饰',
+    'Ignis Towsun Skin': '伊格尼斯夏至外观',
+    'Prisma Latron Shoulder Plate': '棱晶 拉特昂肩甲',
+    "Masker's Theodolite Crewsuit": '「蒙面者的经纬仪号」船员套服',
+  };
+  for (const [en, zh] of Object.entries(samples)) {
+    assert.equal(loc.item(en), zh, en);
+  }
+  // Low-priority name fallbacks must not override established translations.
+  assert.equal(terms.strings.warframe, '战甲');
+  assert.equal(terms.strings.overkill, '致死剂量');
+});
+
 test('Sortie weapon restrictions and Nightwave relic copy use official Chinese', () => {
   assert.equal(loc.modifier('Weapon Restriction: Pistol Only'), '仅限手枪');
   assert.equal(
