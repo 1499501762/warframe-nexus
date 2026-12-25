@@ -1,1 +1,35 @@
-{"id":"./","name":"Warframe 星际枢纽","short_name":"Warframe Nexus","description":"一个简洁、双语、可离线自托管的 Warframe 实用工具合集。","lang":"zh-CN","dir":"ltr","start_url":"./","scope":"./","display":"standalone","orientation":"any","background_color":"#0f141a","theme_color":"#0f141a","categories":["games","utilities"],"icons":[{"src":"assets/icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"assets/icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"assets/icons/icon-maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}
+{
+  "id": "./",
+  "name": "Warframe 星际枢纽",
+  "short_name": "Warframe Nexus",
+  "description": "一个简洁、双语、可离线自托管的 Warframe 实用工具合集。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f141a",
+  "theme_color": "#0f141a",
+  "categories": ["games", "utilities"],
+  "icons": [
+    {
+      "src": "assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
