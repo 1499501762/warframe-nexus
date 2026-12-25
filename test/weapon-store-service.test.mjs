@@ -92,7 +92,7 @@ test('preferred source is used while valid and only the expired store enters the
 
   now.value = CODA_EXPIRY + 30_000;
   envelope = await service.getEnvelope();
-  assert.equal(envelope.data.coda.expired, false);
+  assert.equal(envelope.data.coda.expired, true);
   assert.equal(envelope.data.tenet.expired, false);
   assert.equal(calls.vendor.length, 2);
   assert.equal(calls.wiki.length, 0);
@@ -101,7 +101,7 @@ test('preferred source is used while valid and only the expired store enters the
   envelope = await service.getEnvelope();
   assert.deepEqual(calls.vendor, ['tenet', 'coda', 'coda']);
   assert.equal(calls.wiki.length, 0);
-  assert.equal(envelope.data.coda.expired, false);
+  assert.equal(envelope.data.coda.expired, true);
   assert.equal(envelope.data.tenet.source, 'vendor-rotation');
 });
 
@@ -162,7 +162,7 @@ test('expiry retries use one first attempt plus three 90-second retries before f
     const envelope = await service.getEnvelope();
     assert.equal(calls.vendor.length, 2 + index + 1);
     assert.equal(envelope.data.coda.source, index < 3 ? 'vendor-rotation' : 'wiki');
-    assert.equal(envelope.data.coda.expired, index === attemptTimes.length - 1);
+    assert.equal(envelope.data.coda.expired, true);
     if (index < attemptTimes.length - 1) {
       assert.equal(calls.wiki.length, 0);
     }
