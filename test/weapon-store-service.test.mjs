@@ -92,7 +92,7 @@ test('preferred source is used while valid and only the expired store enters the
 
   now.value = CODA_EXPIRY + 30_000;
   envelope = await service.getEnvelope();
-  assert.equal(envelope.data.coda.expired, true);
+  assert.equal(envelope.data.coda.expired, false);
   assert.equal(envelope.data.tenet.expired, false);
   assert.equal(calls.vendor.length, 2);
   assert.equal(calls.wiki.length, 0);
@@ -101,8 +101,40 @@ test('preferred source is used while valid and only the expired store enters the
   envelope = await service.getEnvelope();
   assert.deepEqual(calls.vendor, ['tenet', 'coda', 'coda']);
   assert.equal(calls.wiki.length, 0);
-  assert.equal(envelope.data.coda.expired, true);
+  assert.equal(envelope.data.coda.expired, false);
   assert.equal(envelope.data.tenet.source, 'vendor-rotation');
+});
+
+test('a valid first expiry refresh is used immediately', async () => {
+  const now = { value: START };
+  const calls = createCalls();
+  const day = 24 * 60 * 60 * 1000;
+  const nextCodaExpiry = CODA_EXPIRY + 4 * day;
+  const refreshedOffers = OFFERS.coda.map((offer) => ({ ...offer, bonus: offer.bonus + 1 }));
+  const service = createService({
+    ...initialMocks(calls, {
+      fetchVendor: (scope, timestamp) => {
+        if (scope === 'tenet') return vendorSnapshot(scope, timestamp, { expiry: CODA_EXPIRY + 8 * day });
+        return vendorSnapshot(scope, timestamp, timestamp >= CODA_EXPIRY + 60_000
+          ? { expiry: nextCodaExpiry, offers: refreshedOffers }
+          : {});
+      },
+      fetchWiki: () => {
+        throw new Error('Wiki fallback should not be requested for a valid refresh');
+      },
+    }),
+    now,
+  });
+
+  await service.getEnvelope();
+  now.value = CODA_EXPIRY + 60_000;
+  const envelope = await service.getEnvelope();
+  assert.equal(calls.wiki.length, 0);
+  assert.equal(envelope.data.coda.source, 'vendor-rotation');
+  assert.equal(envelope.data.coda.expired, false);
+  assert.equal(envelope.data.coda.resetsAt, new Date(nextCodaExpiry).toISOString());
+  assert.deepEqual(envelope.data.coda.offers, refreshedOffers);
+  assert.equal(envelope.meta.nextCheckAtMs, nextCodaExpiry + 60_000);
 });
 
 test('expiry retries use one first attempt plus three 90-second retries before fallback', async () => {
@@ -130,7 +162,7 @@ test('expiry retries use one first attempt plus three 90-second retries before f
     const envelope = await service.getEnvelope();
     assert.equal(calls.vendor.length, 2 + index + 1);
     assert.equal(envelope.data.coda.source, index < 3 ? 'vendor-rotation' : 'wiki');
-    assert.equal(envelope.data.coda.expired, true);
+    assert.equal(envelope.data.coda.expired, index === attemptTimes.length - 1);
     if (index < attemptTimes.length - 1) {
       assert.equal(calls.wiki.length, 0);
     }

@@ -315,6 +315,19 @@ export class WeaponStoreService {
     return true;
   }
 
+  /**
+   * The user-facing expired label is only raised after the preferred source's
+   * expiry retry schedule is exhausted and the Wiki fallback is also stale or
+   * unavailable. An expired preferred rotation that is still being retried is
+   * intentionally not labeled yet.
+   */
+  _isReportedExpired(state, now) {
+    if (!state.current) return true;
+    if (state.stage !== 'fallback') return false;
+    if (state.current.source === SOURCE_WIKI) return this._isCurrentExpired(state, now);
+    return true;
+  }
+
   _buildEnvelope(fetchSequenceBefore) {
     const now = this._now();
     const data = {};
@@ -323,7 +336,7 @@ export class WeaponStoreService {
     for (const scope of SCOPES) {
       const state = this.states[scope];
       if (!state.current) this._useBundled(state, now, true);
-      const isExpired = this._isCurrentExpired(state, now);
+      const isExpired = this._isReportedExpired(state, now);
       data[scope] = {
         ...storeData(state.current.data),
         source: state.current.source,
