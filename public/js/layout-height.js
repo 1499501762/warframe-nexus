@@ -54,3 +54,15 @@ export function modulePageState({
   const page = Math.max(1, Math.min(pages, Math.floor((top + height * 0.5) / height) + 1));
   return { page, pages };
 }
+
+export function modulePageScrollTarget({
+  scrollTop,
+  clientHeight,
+  scrollHeight,
+}, direction) {
+  const height = Math.max(1, Number(clientHeight) || 0);
+  const total = Math.max(1, Number(scrollHeight) || 0);
+  const state = modulePageState({ scrollTop, clientHeight: height, scrollHeight: total });
+  const target = (state.page - 1 + Math.sign(Number(direction) || 0)) * height;
+  return Math.max(0, Math.min(Math.max(0, total - height), target));
+}

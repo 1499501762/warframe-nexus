@@ -72,6 +72,7 @@ import {
 import {
   MAX_MODULE_HEIGHT,
   MIN_MODULE_HEIGHT,
+  modulePageScrollTarget,
   modulePageState,
   modulePaginationActive,
   resizeHeightFromPointer,
@@ -1709,8 +1710,10 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let reorderCandidate = null;
   let tabDrag = null;
   let tabPointerDrag = null;
+  const pagedWheelLocks = new WeakMap();
   const AUTO_SCROLL_EDGE = 96;
   const AUTO_SCROLL_MAX = 8;
+  const PAGED_WHEEL_COOLDOWN_MS = 320;
 
   const refreshLabel = el('span', { text: i18n.t('live.refresh') });
   const refreshButton = el('button', {
@@ -1982,7 +1985,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       const runtime = groupRuntimes.get(group.id);
       if (!runtime) continue;
       const ui = currentGroups.get(group.id);
-      if (!pageVisible || reduceMotion || !ui || !group.autoSwitch) {
+      if (!pageVisible || reduceMotion || editorOpen || !ui || !group.autoSwitch) {
         runtime.lastTick = now;
         continue;
       }
@@ -2688,6 +2691,10 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     )) {
       button.classList.remove('is-tab-drop-before', 'is-tab-drop-after');
     }
+    for (const node of document.querySelectorAll('.tab-group.is-tab-detach-target')) {
+      node.classList.remove('is-tab-detach-target');
+      node.querySelector(':scope > .tab-group__bar')?.removeAttribute('data-detach-label');
+    }
   }
 
   function tabDropTarget(groupId, sourceKey, x, y) {
@@ -2736,9 +2743,22 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   function updateTabDropIndicator(drag, x, y) {
     clearTabDropIndicator();
     if (!drag) return;
+    const ui = currentGroups.get(drag.groupId);
+    const bar = ui?.node.querySelector('.tab-group__bar');
+    if (!bar) return;
+    const barRect = bar.getBoundingClientRect();
+    const insideBar = x >= barRect.left
+      && x <= barRect.right
+      && y >= barRect.top
+      && y <= barRect.bottom;
+    if (!insideBar) {
+      ui.node.classList.add('is-tab-detach-target');
+      bar.dataset.detachLabel = i18n.t('layout.releaseToRemove');
+      return;
+    }
     const drop = tabDropTarget(drag.groupId, drag.key, x, y);
     if (!drop) return;
-    const button = currentGroups.get(drag.groupId)?.tabs.get(drop.targetKey);
+    const button = ui.tabs.get(drop.targetKey);
     if (!button) return;
     button.classList.add(drop.side === 'before' ? 'is-tab-drop-before' : 'is-tab-drop-after');
   }
@@ -3290,9 +3310,10 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         content.append(child);
       }
       node.append(content);
-      content.addEventListener('scroll', () => {
-        updateModuleScrollFeedback(node);
-      }, { passive: true });
+  content.addEventListener('scroll', () => {
+    updateModuleScrollFeedback(node);
+  }, { passive: true });
+  bindPagedWheel(node);
     }
   }
 
@@ -3349,11 +3370,43 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   function scrollModulePage(node, direction) {
     const content = moduleContentNode(node);
     if (!content) return;
-    const step = Math.max(1, content.clientHeight);
-    content.scrollBy({
-      top: direction * step,
+    const target = modulePageScrollTarget({
+      scrollTop: content.scrollTop,
+      clientHeight: content.clientHeight,
+      scrollHeight: content.scrollHeight,
+    }, direction);
+    content.scrollTo({
+      top: target,
       behavior: prefersReducedMotion() ? 'auto' : 'smooth',
     });
+  }
+
+  function handlePagedModuleWheel(event, node) {
+    if (!node?.classList.contains('is-paged')) return;
+    if (event.ctrlKey) return;
+    const content = moduleContentNode(node);
+    if (!content) return;
+    const delta = Number(event.deltaY) || 0;
+    if (Math.abs(delta) < 1) return;
+    const maxScroll = Math.max(0, content.scrollHeight - content.clientHeight);
+    const atStart = content.scrollTop <= 0.5;
+    const atEnd = content.scrollTop >= maxScroll - 0.5;
+    const direction = delta > 0 ? 1 : -1;
+    if ((direction < 0 && atStart) || (direction > 0 && atEnd)) return;
+    event.preventDefault();
+    const now = performance.now();
+    const lockedUntil = pagedWheelLocks.get(node) || 0;
+    if (now < lockedUntil) return;
+    pagedWheelLocks.set(node, now + PAGED_WHEEL_COOLDOWN_MS);
+    scrollModulePage(node, direction);
+  }
+
+  function bindPagedWheel(node) {
+    node.addEventListener(
+      'wheel',
+      (event) => handlePagedModuleWheel(event, node),
+      { passive: false },
+    );
   }
 
   function updateModulePagerStatus(node, pager = node.querySelector(':scope > .module-pager')) {
@@ -3609,6 +3662,9 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       pointerId,
       module,
       mode,
+      startWidth,
+      pendingWidth: null,
+      pendingHeight: null,
       originalWidthOverride,
       originalHeightOverride,
       cleanup: null,
@@ -3626,21 +3682,6 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       // Synthetic pointer events and older engines may not have capture.
     }
 
-    const updateSelect = (width) => {
-      const select = layoutList.querySelector(`[data-layout-key="${key}"] .layout-width__select`);
-      if (!select) return;
-      select.value = Number.isInteger(width) ? String(width) : 'auto';
-    };
-    const applyWidth = (width) => {
-      if (width === startWidth && originalWidthOverride === undefined) delete widthOverrides[key];
-      else widthOverrides[key] = width;
-      updateSelect(widthOverrides[key]);
-    };
-    const applyHeight = (result) => {
-      if (result.auto) delete heightOverrides[key];
-      else heightOverrides[key] = result.height;
-      applyModuleHeight(node, key);
-    };
     const move = (moveEvent) => {
       if (moveEvent.pointerId !== pointerId) return;
       moveEvent.preventDefault();
@@ -3653,22 +3694,20 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         body.classList.add(`is-resizing--${state.mode}`);
       }
       if (state.mode === 'width') {
-        const width = resizeWidthFromPointer({
+        state.pendingWidth = resizeWidthFromPointer({
           startWidth,
           deltaX,
           columnPitch: pitch,
           module,
           columns,
         });
-        applyWidth(width);
       } else if (state.mode === 'height') {
-        applyHeight(resizeHeightFromPointer({
+        state.pendingHeight = resizeHeightFromPointer({
           startHeight,
           deltaY,
           defaultHeight,
-        }));
+        });
       }
-      scheduleMasonry();
     };
     const onKeyDown = (keyEvent) => {
       if (keyEvent.key !== 'Escape') return;
@@ -3709,18 +3748,24 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     node.classList.remove('is-resizing');
     body.classList.remove('is-resizing', 'is-resizing--width', 'is-resizing--height');
     if (node.isConnected) node.draggable = Boolean(editorOpen);
+    if (!commit) {
+      return;
+    }
+    if (state.pendingWidth !== null) {
+      if (state.pendingWidth === state.startWidth && state.originalWidthOverride === undefined) {
+        delete widthOverrides[key];
+      } else {
+        widthOverrides[key] = state.pendingWidth;
+      }
+    }
+    if (state.pendingHeight !== null) {
+      if (state.pendingHeight.auto) delete heightOverrides[key];
+      else heightOverrides[key] = state.pendingHeight.height;
+    }
     const widthChanged = widthOverrides[key] !== state.originalWidthOverride;
     const heightChanged = heightOverrides[key] !== state.originalHeightOverride;
-    if (!commit) {
-      if (state.originalWidthOverride === undefined) delete widthOverrides[key];
-      else widthOverrides[key] = state.originalWidthOverride;
-      if (state.originalHeightOverride === undefined) delete heightOverrides[key];
-      else heightOverrides[key] = state.originalHeightOverride;
+    if (state.pendingHeight !== null) {
       applyModuleHeight(node, key);
-      scheduleMasonry();
-      const select = layoutList.querySelector(`[data-layout-key="${key}"] .layout-width__select`);
-      if (select) select.value = Number.isInteger(widthOverrides[key]) ? String(widthOverrides[key]) : 'auto';
-      return;
     }
     if (widthChanged) {
       saveLayoutWidths(widthOverrides);
@@ -3731,6 +3776,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (widthChanged || heightChanged) {
       announceSaved();
       if (widthChanged) renderLayoutEditor();
+      scheduleMasonry();
     }
   }
 
@@ -4186,18 +4232,19 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       panelsHost.append(panel);
     }
     const content = el('div', { class: 'module__content' }, panelsHost);
-    content.addEventListener('scroll', () => {
-      updateModuleScrollFeedback(node);
-    }, { passive: true });
-    const node = el('section', {
+  content.addEventListener('scroll', () => {
+    updateModuleScrollFeedback(node);
+  }, { passive: true });
+  const node = el('section', {
       class: `panel module tab-group module--${anchorModule.span}`,
       dataset: { groupId: group.id, moduleKey: anchorKey },
     },
       el('div', { class: 'tab-group__bar' }, tablist, menu),
       progress,
       content,
-    );
-    node.style.viewTransitionName = `module-${anchorKey}`;
+  );
+  node.style.viewTransitionName = `module-${anchorKey}`;
+  bindPagedWheel(node);
 
     node.addEventListener('pointerenter', () => {
       runtime.pauseHover = true;

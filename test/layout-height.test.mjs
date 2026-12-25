@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clampModuleHeight,
+  modulePageScrollTarget,
   modulePageState,
   modulePaginationActive,
   resizeHeightFromPointer,
@@ -75,4 +76,17 @@ test('page state reports pages and clamps at both ends', () => {
     page: 1,
     pages: 1,
   });
+});
+
+test('page scroll target advances one page at a time and clamps at the end', () => {
+  const content = { clientHeight: 200, scrollHeight: 800 };
+  assert.equal(modulePageScrollTarget({ ...content, scrollTop: 0 }, 1), 200);
+  assert.equal(modulePageScrollTarget({ ...content, scrollTop: 200 }, 1), 400);
+  assert.equal(modulePageScrollTarget({ ...content, scrollTop: 600 }, 1), 600);
+  assert.equal(modulePageScrollTarget({ ...content, scrollTop: 600 }, -1), 400);
+  assert.equal(modulePageScrollTarget({ ...content, scrollTop: 0 }, -1), 0);
+  assert.equal(
+    modulePageScrollTarget({ clientHeight: 200, scrollHeight: 500, scrollTop: 200 }, 1),
+    300,
+  );
 });
