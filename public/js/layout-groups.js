@@ -1,6 +1,24 @@
 export const DEFAULT_TAB_INTERVAL_MS = 10_000;
 export const MIN_TAB_INTERVAL_MS = 3_000;
 export const MAX_TAB_INTERVAL_MS = 300_000;
+export const MERGE_ZONE_INSET = 0.2;
+export const MERGE_HOLD_MS = 500;
+export const MERGE_HOLD_TOLERANCE = 8;
+
+export function isMergeZonePoint(rect, x, y, inset = MERGE_ZONE_INSET) {
+  if (!rect || !(Number(rect.width) > 0) || !(Number(rect.height) > 0)) return false;
+  const relativeX = (x - rect.left) / rect.width;
+  const relativeY = (y - rect.top) / rect.height;
+  return relativeX > inset
+    && relativeX < 1 - inset
+    && relativeY > inset
+    && relativeY < 1 - inset;
+}
+
+export function mergeHoldWithinTolerance(start, current, tolerance = MERGE_HOLD_TOLERANCE) {
+  if (!start || !current) return false;
+  return Math.hypot(current.x - start.x, current.y - start.y) <= tolerance;
+}
 
 export function clampTabIntervalMs(value, fallback = DEFAULT_TAB_INTERVAL_MS) {
   const milliseconds = Number(value);

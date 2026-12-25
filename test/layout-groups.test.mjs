@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_TAB_INTERVAL_MS,
+  MERGE_HOLD_TOLERANCE,
   clampTabIntervalMs,
   groupForModule,
   groupTabsAtAnchor,
+  isMergeZonePoint,
+  mergeHoldWithinTolerance,
   mergeGroupTarget,
   nextGroupTab,
   normalizeGroups,
@@ -86,4 +89,24 @@ test('removing tabs dissolves groups with fewer than two tabs', () => {
 test('group tabs can be normalized to stay contiguous after merging', () => {
   assert.deepEqual(groupTabsAtAnchor(['a', 'b', 'c', 'd'], ['c', 'a']), ['b', 'c', 'a', 'd']);
   assert.deepEqual(groupTabsAtAnchor(['a', 'b', 'c'], ['b', 'c']), ['a', 'b', 'c']);
+});
+
+test('merge zones exclude an inset ring around each edge', () => {
+  const rect = { left: 100, top: 50, width: 400, height: 300 };
+  assert.equal(isMergeZonePoint(rect, 300, 200), true);
+  assert.equal(isMergeZonePoint(rect, 110, 200), false);
+  assert.equal(isMergeZonePoint(rect, 490, 200), false);
+  assert.equal(isMergeZonePoint(rect, 300, 55), false);
+  assert.equal(isMergeZonePoint(rect, 300, 345), false);
+  assert.equal(isMergeZonePoint(rect, 300, 200, 0.3), true);
+  assert.equal(isMergeZonePoint({ left: 0, top: 0, width: 0, height: 0 }, 0, 0), false);
+});
+
+test('merge hold tolerance accepts small movement only', () => {
+  assert.equal(mergeHoldWithinTolerance({ x: 100, y: 100 }, { x: 105, y: 104 }), true);
+  assert.equal(
+    mergeHoldWithinTolerance({ x: 100, y: 100 }, { x: 100 + MERGE_HOLD_TOLERANCE + 1, y: 100 }),
+    false,
+  );
+  assert.equal(mergeHoldWithinTolerance(null, { x: 100, y: 100 }), false);
 });
