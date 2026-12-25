@@ -1745,6 +1745,69 @@ body.layout-editing {
   outline-offset: 2px;
 }
 
+.module-resize-handle {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.module-resize-handle::after {
+  content: "";
+  display: block;
+  border-radius: 999px;
+  background: var(--text-faint);
+  box-shadow: 0 0 0 1px var(--bg-elevated);
+  opacity: 0.72;
+}
+
+.module-resize-handle:hover::after,
+.module.is-resizing .module-resize-handle::after {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.module-resize-handle--right {
+  top: 2.6rem;
+  right: -0.45rem;
+  bottom: 0.75rem;
+  width: 0.9rem;
+}
+
+.module-resize-handle--right::after {
+  width: 0.22rem;
+  height: 1.6rem;
+}
+
+.module-resize-handle--bottom {
+  left: 50%;
+  bottom: -0.5rem;
+  width: 3.6rem;
+  height: 1.25rem;
+  transform: translateX(-50%);
+}
+
+.module-resize-handle--bottom::after {
+  width: 2.1rem;
+  height: 0.24rem;
+}
+
+.module.is-resizing {
+  outline-color: var(--accent);
+}
+
+.live-body.is-resizing {
+  cursor: ew-resize;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .drag-ghost {
   position: fixed !important;
   z-index: 1000;
@@ -1758,6 +1821,10 @@ body.layout-editing {
 }
 
 .drag-ghost .module-drag-handle {
+  display: none;
+}
+
+.drag-ghost .module-resize-handle {
   display: none;
 }
 

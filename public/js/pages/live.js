@@ -39,6 +39,12 @@ import {
   markTodoTasksForModule,
   worldstateCompletionToken as completionToken,
 } from '../completion-sync.js';
+import {
+  clampModuleWidth,
+  gridSpanFromStyle,
+  moduleWidthOptions,
+  resizeWidthFromPointer,
+} from '../layout-width.js';
 
 const LAYOUT_KEY = 'wf-nexus-worldstate-layout';
 const WIDTH_KEY = 'wf-nexus-worldstate-widths';
@@ -1575,6 +1581,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let dragPointerY = 0;
   let autoScrollFrame = 0;
   let pointerDragCleanup = null;
+  let resizeState = null;
   const AUTO_SCROLL_EDGE = 96;
   const AUTO_SCROLL_MAX = 8;
 
@@ -1727,6 +1734,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     layoutEditor.hidden = !editorOpen;
     layoutButton.setAttribute('aria-expanded', String(editorOpen));
     if (!editorOpen) {
+      endResize(false);
       endDrag(true);
       layoutButton.focus({ preventScroll: true });
     }
@@ -2093,7 +2101,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function beginDrag(event, key, node) {
-    if (!editorOpen || dragKey) {
+    if (!editorOpen || dragKey || resizeState) {
       event.preventDefault();
       return;
     }
@@ -2105,7 +2113,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function startPointerDrag(event, key, node) {
-    if (!editorOpen || dragKey || event.pointerType === 'mouse' || event.button !== 0) return;
+    if (!editorOpen || dragKey || resizeState || event.pointerType === 'mouse' || event.button !== 0) return;
     event.preventDefault();
     startDragState(key, node, event.clientX, event.clientY);
     const pointerId = event.pointerId;
@@ -2219,19 +2227,22 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   }
 
   function widthLabel(width) {
-    return i18n.t({
+    const preset = {
       4: 'layout.widthThird',
       6: 'layout.widthHalf',
       8: 'layout.widthTwoThirds',
       12: 'layout.widthFull',
-    }[width] || 'layout.widthAuto');
+    }[width];
+    return preset
+      ? i18n.t(preset)
+      : i18n.t('layout.widthColumns', { columns: width });
   }
 
   function renderLayoutEditor() {
     layoutList.replaceChildren(...layoutOrder.map((key, index) => {
       const module = MODULE_BY_KEY.get(key);
       const name = i18n.t(module.labelKey);
-      const widths = [4, 6, 8, 12].filter((width) => width >= module.min && width <= module.max);
+      const widths = moduleWidthOptions(module);
       const widthSelect = el('select', {
         class: 'layout-width__select',
         attrs: { 'aria-label': i18n.t('layout.widthFor', { name }) },
@@ -2353,11 +2364,11 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (!module || module.span !== 'flex') {
       return [spanToColumns(module?.span || 'third', columns)];
     }
-    if (window.matchMedia('(max-width: 900px)').matches) return [columns];
     const custom = widthOverrides[module.key];
     if (Number.isInteger(custom)) {
       return [Math.max(1, Math.min(columns, Math.round((columns * custom) / 12)))];
     }
+    if (window.matchMedia('(max-width: 900px)').matches) return [columns];
     const preferred = Math.max(1, Math.round((columns * module.preferred) / 12));
     const minimum = Math.max(1, Math.round((columns * module.min) / 12));
     const maximum = Math.max(preferred, Math.round((columns * (module.max ?? module.preferred)) / 12));
@@ -2371,6 +2382,148 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (!module || module.span !== 'flex') return candidates[0];
     if (Number.isInteger(widthOverrides[module.key])) return candidates[0];
     return Math.max(1, Math.min(columns, Math.round((columns * module.preferred) / 12)));
+  }
+
+  function bodyGridColumns() {
+    const computed = getComputedStyle(body);
+    return `${computed.gridTemplateColumns}`.split(' ').filter(Boolean).length || 12;
+  }
+
+  function currentModuleWidth(node, module, columns) {
+    const override = widthOverrides[module.key];
+    if (Number.isInteger(override)) return clampModuleWidth(override, module);
+    const span = gridSpanFromStyle(node.style.gridColumn);
+    if (Number.isInteger(span)) {
+      return clampModuleWidth(Math.round((span * 12) / columns), module);
+    }
+    return clampModuleWidth(module.preferred, module);
+  }
+
+  function layoutColumnPitch() {
+    const columns = bodyGridColumns();
+    const gap = Number.parseFloat(getComputedStyle(body).columnGap) || 0;
+    const width = body.getBoundingClientRect().width;
+    return { columns, pitch: (width + gap) / columns };
+  }
+
+  function createResizeHandle(key, node, edge) {
+    const handle = el('span', {
+      class: `module-resize-handle module-resize-handle--${edge}`,
+      attrs: { 'aria-hidden': 'true' },
+    });
+    handle.addEventListener('pointerdown', (event) => startModuleResize(event, key, node, handle));
+    return handle;
+  }
+
+  function startModuleResize(event, key, node, handle) {
+    if (!editorOpen || dragKey || resizeState) return;
+    if (event.isPrimary === false) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const module = MODULE_BY_KEY.get(key);
+    if (!module || module.span !== 'flex') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { columns, pitch } = layoutColumnPitch();
+    if (!Number.isFinite(pitch) || pitch <= 0) return;
+    const startWidth = currentModuleWidth(node, module, columns);
+    const startX = event.clientX;
+    const pointerId = event.pointerId;
+    const originalOverride = widthOverrides[key];
+    const state = {
+      key,
+      node,
+      handle,
+      pointerId,
+      module,
+      originalOverride,
+      cleanup: null,
+    };
+    resizeState = state;
+    node.classList.add('is-resizing');
+    body.classList.add('is-resizing');
+    node.draggable = false;
+    try {
+      handle.setPointerCapture?.(pointerId);
+    } catch {
+      // Synthetic pointer events and older engines may not have capture.
+    }
+
+    const updateSelect = (width) => {
+      const select = layoutList.querySelector(`[data-layout-key="${key}"] .layout-width__select`);
+      if (!select) return;
+      select.value = Number.isInteger(width) ? String(width) : 'auto';
+    };
+    const applyWidth = (width) => {
+      if (width === startWidth && originalOverride === undefined) delete widthOverrides[key];
+      else widthOverrides[key] = width;
+      updateSelect(widthOverrides[key]);
+      scheduleMasonry();
+    };
+    const move = (moveEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      moveEvent.preventDefault();
+      const width = resizeWidthFromPointer({
+        startWidth,
+        deltaX: moveEvent.clientX - startX,
+        columnPitch: pitch,
+        module,
+        columns,
+      });
+      applyWidth(width);
+    };
+    const onKeyDown = (keyEvent) => {
+      if (keyEvent.key !== 'Escape') return;
+      keyEvent.preventDefault();
+      endResize(false);
+    };
+    const onPointerUp = (upEvent) => {
+      if (upEvent.pointerId !== pointerId) return;
+      endResize(true);
+    };
+    const onPointerCancel = (cancelEvent) => {
+      if (cancelEvent.pointerId !== pointerId) return;
+      endResize(false);
+    };
+    state.cleanup = () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', onPointerUp);
+      document.removeEventListener('pointercancel', onPointerCancel);
+      document.removeEventListener('keydown', onKeyDown);
+      try {
+        handle.releasePointerCapture?.(pointerId);
+      } catch {
+        // Ignore engines without pointer capture.
+      }
+    };
+    document.addEventListener('pointermove', move, { passive: false });
+    document.addEventListener('pointerup', onPointerUp);
+    document.addEventListener('pointercancel', onPointerCancel);
+    document.addEventListener('keydown', onKeyDown);
+  }
+
+  function endResize(commit = true) {
+    if (!resizeState) return;
+    const state = resizeState;
+    resizeState = null;
+    const { key, node } = state;
+    state.cleanup?.();
+    node.classList.remove('is-resizing');
+    body.classList.remove('is-resizing');
+    if (node.isConnected) node.draggable = Boolean(editorOpen);
+    const changed = widthOverrides[key] !== state.originalOverride;
+    if (!commit) {
+      if (state.originalOverride === undefined) delete widthOverrides[key];
+      else widthOverrides[key] = state.originalOverride;
+      scheduleMasonry();
+      const select = layoutList.querySelector(`[data-layout-key="${key}"] .layout-width__select`);
+      if (select) select.value = Number.isInteger(widthOverrides[key]) ? String(widthOverrides[key]) : 'auto';
+      return;
+    }
+    if (changed) {
+      saveLayoutWidths(widthOverrides);
+      announceSaved();
+      renderLayoutEditor();
+    }
   }
 
   function applyStandardLayout() {
@@ -2495,9 +2648,10 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         node.draggable = false;
         node.classList.remove('module--editing', 'is-dragging');
         handle?.remove();
+        node.querySelectorAll(':scope > .module-resize-handle').forEach((resizeHandle) => resizeHandle.remove());
         continue;
       }
-      node.draggable = true;
+      node.draggable = !resizeState || resizeState.key !== key;
       node.classList.add('module--editing');
       if (node.dataset.dragBound !== '1') {
         node.addEventListener('dragstart', (event) => beginDrag(event, key, node));
@@ -2525,6 +2679,11 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
           (event) => startPointerDrag(event, key, node),
         );
         node.prepend(nextHandle);
+      }
+      for (const edge of ['right', 'bottom']) {
+        if (!node.querySelector(`:scope > .module-resize-handle--${edge}`)) {
+          node.append(createResizeHandle(key, node, edge));
+        }
       }
     }
   }
@@ -2679,6 +2838,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
 
   function renderBody({ preserveScroll = false } = {}) {
     const scrollY = preserveScroll && body.isConnected ? window.scrollY : null;
+    endResize(false);
     body.replaceChildren();
     currentModules = null;
     currentWarning = null;
@@ -2759,6 +2919,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     setLoading,
     _cleanup() {
       weaponStoresAlive = false;
+      endResize(false);
       endDrag(false);
       document.removeEventListener('dragover', onDocumentDragOver);
       window.removeEventListener('resize', onResize);
