@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import WorldState from 'warframe-worldstate-parser';
+import { attachWeeklyVault } from './weekly-vault.mjs';
 
 /**
  * Official DE worldstate feed. This is the raw feed used by the official
@@ -139,7 +140,9 @@ async function parseOfficialWorldstateInternal(rawText) {
 
   try {
     const data = await WorldState.build(rawText, { locale: 'en', logger: quietLogger });
-    attachSyndicateSeeds(JSON.parse(rawText), data);
+    const raw = JSON.parse(rawText);
+    attachSyndicateSeeds(raw, data);
+    attachWeeklyVault(raw, data);
     if (blockedRequests > 0 && process.env.WF_DEBUG === '1') {
       console.info(`[official] blocked ${blockedRequests} non-official lookup request(s)`);
     }

@@ -40,6 +40,7 @@ const REMOVED_DOCS_FILES = [
   '/docs/data/build.json',
 ];
 const REQUIRED_FILES = [
+  '/src/weekly-vault.mjs',
   '/docs/index.html',
   '/docs/js/app.js',
   '/docs/data/worldstate.json',

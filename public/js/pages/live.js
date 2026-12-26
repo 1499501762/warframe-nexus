@@ -46,12 +46,12 @@ const ADAPTIVE_KEY = 'wf-nexus-worldstate-adaptive';
 const HIDDEN_KEY = 'wf-nexus-worldstate-hidden';
 const COMPLETED_KEY = WORLDSTATE_COMPLETED_KEY;
 const LAYOUT_VERSION_KEY = 'wf-nexus-worldstate-layout-version';
-const LAYOUT_VERSION = '13';
+const LAYOUT_VERSION = '14';
 const WEAPON_STORES_MIN_REFRESH_MS = 30_000;
 
 const COMPLETABLE_MODULES = new Set([
   'arbitration', 'sortie', 'archon', 'nightwave', 'circuit',
-  'archimedeaDeep', 'archimedeaTemporal', 'steelPathShop', 'steelPathIncursions', 'darvo',
+  'archimedeaDeep', 'archimedeaTemporal', 'steelPathShop', 'steelPathIncursions', 'darvo', 'clanWeekly',
 ]);
 
 const MODULE_DEFS = [
@@ -68,6 +68,7 @@ const MODULE_DEFS = [
   { key: 'alerts', labelKey: 'section.alerts', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'sortie', labelKey: 'section.sortie', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'archon', labelKey: 'section.archon', span: 'flex', preferred: 4, min: 4, max: 8 },
+  { key: 'clanWeekly', labelKey: 'section.clanWeekly', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'arbitration', labelKey: 'section.arbitration', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'invasions', labelKey: 'section.invasions', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'nightwave', labelKey: 'section.nightwave', span: 'flex', preferred: 4, min: 4, max: 8 },
@@ -135,6 +136,18 @@ const PREVIOUS_DEFAULT_LAYOUT_V12 = [
   'sortie', 'archon', 'nightwave', 'circuit',
   'steelPathIncursions', 'archimedeaDeep', 'archimedeaTemporal',
   'steelPathShop', 'darvo', 'sentientAnomaly',
+];
+
+const PREVIOUS_DEFAULT_LAYOUT_V13 = [
+  'cycles', 'events',
+  'alerts', 'invasions', 'voidTrader', 'arbitration',
+  'bountyCetus', 'bountySolaris', 'bountyEntrati',
+  'bountyZariman', 'bountyCavia', 'bountyHex',
+  'bountyFornax',
+  'fissuresNormal', 'fissuresSteel', 'fissuresStorm',
+  'sortie', 'archon', 'nightwave', 'circuit',
+  'steelPathIncursions', 'archimedeaDeep', 'archimedeaTemporal',
+  'steelPathShop', 'tenetWeapons', 'codaWeapons', 'darvo', 'sentientAnomaly',
 ];
 
 const LEGACY_DEFAULT_LAYOUT = [
@@ -209,7 +222,7 @@ const DEFAULT_LAYOUT = [
   'bountyZariman', 'bountyCavia', 'bountyHex',
   'bountyFornax',
   'fissuresNormal', 'fissuresSteel', 'fissuresStorm',
-  'sortie', 'archon', 'nightwave', 'circuit',
+  'sortie', 'archon', 'clanWeekly', 'nightwave', 'circuit',
   'steelPathIncursions', 'archimedeaDeep', 'archimedeaTemporal',
   'steelPathShop', 'tenetWeapons', 'codaWeapons', 'darvo', 'sentientAnomaly',
 ];
@@ -246,6 +259,7 @@ function loadLayoutOrder() {
     });
     const version = localStorage.getItem(LAYOUT_VERSION_KEY);
     const knownDefaults = [
+      PREVIOUS_DEFAULT_LAYOUT_V13,
       PREVIOUS_DEFAULT_LAYOUT_V12,
       PREVIOUS_DEFAULT_LAYOUT_V11,
       PREVIOUS_DEFAULT_LAYOUT_V10,
@@ -1419,6 +1433,59 @@ function renderArchimedea(model, i18n, loc, kind) {
         timeElement(i18n, archimedea.end, 'countdown'),
       ),
     );
+  }
+  return sectionNode;
+}
+
+function renderClanWeekly(model, i18n, loc) {
+  const weeks = Array.isArray(model.clanWeekly?.weeks) ? model.clanWeekly.weeks : [];
+  const titleBadge = badge(i18n.t('clanWeekly.weekly'), 'blue');
+  if (!weeks.length) {
+    return section('clanWeekly', i18n, 'section.clanWeekly',
+      emptyState(i18n.t('clanWeekly.empty')), { titleBadge });
+  }
+  const content = el('div', { class: 'clan-weekly-weeks' }, weeks.map((week, index) => {
+    const weekNumber = week.week == null
+      ? ''
+      : i18n.t('clanWeekly.weekNumber', { week: i18n.formatNumber(week.week) });
+    const title = index === 0
+      ? i18n.t('clanWeekly.currentWeek')
+      : index === 1
+        ? i18n.t('clanWeekly.nextWeek')
+        : weekNumber;
+    const rewards = (week.rewards || []).map((reward) => {
+      const points = reward.pointsRequired == null
+        ? '—'
+        : i18n.formatNumber(reward.pointsRequired);
+      const count = reward.count == null ? '—' : i18n.formatNumber(reward.count);
+      return el('li', {
+        text: i18n.t('clanWeekly.reward', {
+          points,
+          count,
+          item: loc.item(reward.reward, reward.uniqueName),
+        }),
+      });
+    });
+    return el('article', { class: 'clan-weekly-week' },
+      el('div', { class: 'clan-weekly-week__head' },
+        el('h3', { text: title }),
+        weekNumber ? badge(weekNumber, 'muted') : null,
+      ),
+      el('div', { class: 'clan-weekly-week__region' },
+        el('span', { class: 'label', text: i18n.t('clanWeekly.bonusRegion') }),
+        el('strong', { text: loc.item(week.bonusRegion, week.regionUniqueName) }),
+      ),
+      rewards.length ? el('ul', { class: 'reward-list' }, rewards) : null,
+    );
+  }));
+  const sectionNode = section('clanWeekly', i18n, 'section.clanWeekly', content, { titleBadge });
+  if (Number.isFinite(Date.parse(model.clanWeekly?.updatedAt))) {
+    sectionNode.append(el('div', {
+      class: 'clan-weekly-updated',
+      text: i18n.t('clanWeekly.updatedAt', {
+        time: i18n.formatDateTime(model.clanWeekly.updatedAt),
+      }),
+    }));
   }
   return sectionNode;
 }
@@ -2665,6 +2732,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         titleKey: 'section.archon',
         emptyKey: 'archon.empty',
       }),
+      clanWeekly: renderClanWeekly(currentModel, i18n, loc),
       circuit: renderCircuit(currentModel, i18n, loc),
       steelPathShop: renderSteelPathShop(currentModel, i18n, loc),
       steelPathIncursions: renderSteelPathIncursions(currentModel, i18n, loc),
