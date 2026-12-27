@@ -89,14 +89,17 @@ test('server records API traffic and exposes aggregated statistics only with a b
     });
     assert.equal(statsResponse.status, 200);
     const stats = await statsResponse.json();
-    assert.equal(stats.requests, 3);
-    assert.equal(stats.uniqueIps, 3);
+    assert.equal(stats.requests, 4);
+    assert.equal(stats.apiRequests, 3);
+    assert.equal(stats.uniqueIps, 4);
     assert.equal(stats.uniqueVersions, 3);
     assert.deepEqual(
       Object.fromEntries(stats.byVersion.map((item) => [item.version, item.requests])),
-      { '1.3.5': 1, '1.3.4': 1, unknown: 1 },
+      { '1.3.5': 1, '1.3.4': 1, unknown: 2 },
     );
     assert.equal(stats.byApi.find((item) => item.api === '/api/*').requests, 3);
+    assert.equal(stats.byApi.some((item) => item.api === 'system:health'), false);
+    assert.equal(stats.byResource.find((item) => item.resource === 'system:health').requests, 1);
     assert.equal(stats.byIp.find((item) => item.ip === '203.0.113.10').requests, 1);
     assert.equal(stats.byIp.find((item) => item.ip === '198.51.100.7').requests, 1);
     assert.equal(stats.byIp.find((item) => item.ip === '2001:db8::7').requests, 1);
@@ -114,7 +117,7 @@ test('server records API traffic and exposes aggregated statistics only with a b
     await new Promise((resolve) => setTimeout(resolve, 250));
     const persisted = JSON.parse(await fs.promises.readFile(file, 'utf8'));
     assert.equal(persisted.schema, 1);
-    assert.equal(persisted.entries.reduce((sum, entry) => sum + entry.count, 0), 3);
+    assert.equal(persisted.entries.reduce((sum, entry) => sum + entry.count, 0), 4);
     assert.equal(persisted.entries.find((entry) => entry.version === '1.3.4').ip, '2001:db8::7');
   } finally {
     if (child.exitCode === null) child.kill();

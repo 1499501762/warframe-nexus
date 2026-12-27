@@ -7,6 +7,7 @@ import {
   RequestStatsStore,
   normalizeStatsApi,
   normalizeStatsIp,
+  normalizeStatsResource,
   normalizeStatsVersion,
   statsAuthorized,
 } from '../src/request-stats.mjs';
@@ -31,6 +32,15 @@ test('request stats dimensions are normalized and bounded', () => {
   assert.equal(normalizeStatsVersion('1.3.5'), '1.3.5');
   assert.equal(normalizeStatsVersion('1.4.0-beta.1'), '1.4.0-beta.1');
   assert.equal(normalizeStatsVersion('<script>alert(1)</script>'), 'invalid');
+  assert.equal(normalizeStatsResource('/api/health'), 'system:health');
+  assert.equal(normalizeStatsResource('/api/stats'), null);
+  assert.equal(normalizeStatsResource('/'), 'web:document');
+  assert.equal(normalizeStatsResource('/sw.js'), 'web:sw.js');
+  assert.equal(normalizeStatsResource('/js/app.js'), 'web:js');
+  assert.equal(normalizeStatsResource('/assets/css/styles.css'), 'web:css');
+  assert.equal(normalizeStatsResource('/data/versions.json'), 'web:data');
+  assert.equal(normalizeStatsResource('/assets/icons/icon-192.png'), 'web:image');
+  assert.equal(normalizeStatsResource('/robots.txt'), 'web:other');
 });
 
 test('request statistics endpoint accepts only the configured bearer token', () => {
@@ -54,6 +64,7 @@ test('request statistics aggregate by IP, API, version, date and combination', (
   const result = store.snapshot();
   assert.equal(result.timezone, 'UTC');
   assert.equal(result.requests, 5);
+  assert.equal(result.apiRequests, 5);
   assert.equal(result.uniqueIps, 2);
   assert.equal(result.uniqueVersions, 2);
   assert.equal(result.combinationCount, 4);
@@ -78,6 +89,23 @@ test('request statistics aggregate by IP, API, version, date and combination', (
   const limited = store.snapshot({ api: '/api/health', limit: 1 });
   assert.equal(limited.requests, 0);
   assert.deepEqual(limited.combinations, []);
+});
+
+test('request statistics include static and health traffic without mixing it into API totals', () => {
+  const store = new RequestStatsStore({ now: () => DAY1 });
+  store.record({ ip: '203.0.113.9', api: '/api/worldstate', version: '1.3.5' });
+  store.record({ ip: '203.0.113.10', api: '/', version: 'unknown' });
+  store.record({ ip: '203.0.113.10', api: '/js/app.js', version: 'unknown' });
+  store.record({ ip: '10.0.0.5', api: '/api/health', version: 'unknown' });
+  const result = store.snapshot();
+  assert.equal(result.requests, 4);
+  assert.equal(result.apiRequests, 1);
+  assert.equal(result.uniqueApis, 1);
+  assert.equal(result.uniqueResources, 4);
+  assert.deepEqual(result.byApi, [{ api: '/api/worldstate', requests: 1, uniqueIps: 1 }]);
+  assert.equal(result.byResource.find((item) => item.resource === 'system:health').requests, 1);
+  assert.equal(result.byResource.find((item) => item.resource === 'web:js').requests, 1);
+  assert.equal(result.byResource.find((item) => item.resource === 'web:document').requests, 1);
 });
 
 test('request statistics prune old days and persist a reloadable snapshot', async () => {

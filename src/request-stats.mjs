@@ -7,6 +7,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const STATS_SCHEMA = 1;
 const VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,31}$/;
 const KNOWN_APIS = new Set(['/api/worldstate', '/api/weapon-stores']);
+const WEB_RESOURCES = new Set([
+  'web:document', 'web:css', 'web:js', 'web:data', 'web:image', 'web:font', 'web:other', 'web:sw.js',
+]);
 
 function isoDay(timestamp) {
   return new Date(timestamp).toISOString().slice(0, 10);
@@ -42,6 +45,25 @@ export function normalizeStatsApi(pathname) {
   // Admin queries and Render's frequent internal health checks are not user traffic.
   if (pathname === '/api/stats' || pathname === '/api/health') return null;
   return KNOWN_APIS.has(pathname) ? pathname : '/api/*';
+}
+
+/** Classify every HTTP resource for comparing API usage with Render's total request metric. */
+export function normalizeStatsResource(pathname) {
+  if (typeof pathname !== 'string') return null;
+  if (pathname === 'system:health' || WEB_RESOURCES.has(pathname)) return pathname;
+  if (!pathname.startsWith('/')) return null;
+  if (pathname === '/api/stats') return null;
+  if (pathname === '/api/health') return 'system:health';
+  if (pathname.startsWith('/api/')) return normalizeStatsApi(pathname);
+  if (pathname === '/sw.js') return 'web:sw.js';
+  if (pathname === '/' || pathname.endsWith('.html')) return 'web:document';
+  const extension = path.extname(pathname).toLowerCase();
+  if (extension === '.css') return 'web:css';
+  if (extension === '.js' || extension === '.mjs') return 'web:js';
+  if (extension === '.json' || extension === '.webmanifest' || extension === '.csv') return 'web:data';
+  if (['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico'].includes(extension)) return 'web:image';
+  if (extension === '.woff2' || extension === '.woff') return 'web:font';
+  return 'web:other';
 }
 
 export function statsAuthorized(request, expectedToken) {
@@ -127,7 +149,7 @@ export class RequestStatsStore {
         const count = Number(entry?.count);
         const firstSeenAt = validTimestamp(entry?.firstSeenAt);
         const lastSeenAt = validTimestamp(entry?.lastSeenAt);
-        const api = normalizeStatsApi(entry?.api);
+        const api = normalizeStatsResource(entry?.api);
         const date = /^\d{4}-\d{2}-\d{2}$/.test(String(entry?.date || '')) ? entry.date : null;
         if (!Number.isSafeInteger(count) || count < 1 || firstSeenAt === null
           || lastSeenAt === null || !api || !date) continue;
@@ -169,7 +191,7 @@ export class RequestStatsStore {
   }
 
   record({ ip, api, version, at = this.now() } = {}) {
-    const normalizedApi = normalizeStatsApi(api);
+    const normalizedApi = normalizeStatsResource(api);
     if (!normalizedApi || !Number.isFinite(at)) return null;
     const date = isoDay(at);
     if (date !== this.pruneDay) {
@@ -257,19 +279,25 @@ export class RequestStatsStore {
     const byApi = new Map();
     const byVersion = new Map();
     const byIp = new Map();
+    const byResource = new Map();
     const ips = new Set();
     const versions = new Set();
     const apis = new Set();
+    let apiRequests = 0;
     let requests = 0;
     for (const entry of rows) {
       requests += entry.count;
       ips.add(entry.ip);
       versions.add(entry.version);
-      apis.add(entry.api);
       addSummary(byDate, entry.date, entry);
-      addSummary(byApi, entry.api, entry);
       addSummary(byVersion, entry.version, entry);
       addSummary(byIp, entry.ip, entry);
+      addSummary(byResource, entry.api, entry);
+      if (entry.api.startsWith('/api/')) {
+        apiRequests += entry.count;
+        apis.add(entry.api);
+        addSummary(byApi, entry.api, entry);
+      }
     }
     return {
       generatedAt: new Date(this.now()).toISOString(),
@@ -278,11 +306,14 @@ export class RequestStatsStore {
       startedAt: this.startedAt,
       filters: { date, api, version, ip },
       requests,
+      apiRequests,
       uniqueIps: ips.size,
       uniqueApis: apis.size,
+      uniqueResources: byResource.size,
       uniqueVersions: versions.size,
       byDate: sortedSummary(byDate, 'date'),
       byApi: sortedSummary(byApi, 'api'),
+      byResource: sortedSummary(byResource, 'resource'),
       byVersion: sortedSummary(byVersion, 'version'),
       byIp: sortedSummary(byIp, 'ip', { includeLabels: true }).slice(0, boundedLimit),
       combinationCount: rows.length,

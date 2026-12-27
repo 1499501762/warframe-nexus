@@ -84,7 +84,7 @@ npm start
 | `WF_NEXUS_STATS_RETENTION_DAYS` | `30` | 聚合请求统计保留的 UTC 天数 |
 | `WF_NEXUS_STATS_FLUSH_MS` | `5000` | 写入统计快照前的防抖间隔 |
 
-服务器按 UTC 日期聚合 API 请求的来源 IP、API 路径和页面／应用版本（`v` 查询参数）。使用 `Authorization: Bearer <WF_NEXUS_STATS_TOKEN>` 请求 `GET /api/stats`，可获得 JSON 汇总（`byDate`、`byApi`、`byVersion`、`byIp`）以及每个组合的 `count`／`lastSeenAt`。可选过滤参数为 `date=YYYY-MM-DD`、`api=/api/worldstate`、`version=1.3.5`、`ip=...` 与 `limit=1..5000`。统计接口自身的请求不计入统计。未发送版本的客户端记为 `unknown`。快照保存在服务器文件系统；Render 默认文件系统是临时的，重新部署可能重置统计。
+服务器按 UTC 日期聚合请求的来源 IP、请求目标与页面／应用版本（`v` 查询参数）。使用 `Authorization: Bearer <WF_NEXUS_STATS_TOKEN>` 请求 `GET /api/stats`，可获得 JSON 汇总（`byDate`、`byApi`、`byVersion`、`byIp`）以及每个组合的 `count`／`lastSeenAt`。`apiRequests` 与 `byApi` 只统计 `/api/*`；`byResource` 还会把静态应用流量（`web:*`）和 Render 内部健康检查（`system:health`）分桶，便于与 Render 的请求图对照。可选过滤参数为 `date=YYYY-MM-DD`、`api=/api/worldstate`（也接受 `api=web:js` 这样的资源桶）、`version=1.3.5`、`ip=...` 与 `limit=1..5000`。统计接口自身的请求不计入统计。未发送版本的客户端记为 `unknown`。快照保存在服务器文件系统；Render 默认文件系统是临时的，重新部署可能重置统计。
 
 示例：
 
@@ -225,7 +225,7 @@ Windows 版本由 SignPath.io 提供免费代码签名，证书由 SignPath Foun
 
 ## 隐私
 
-Warframe Nexus 不需要账号，也不包含广告。托管在 Render 的 API 会记录基础请求统计，以便运营者监控服务负载：来源 IP 地址、请求的 API 路径、随请求发送的页面／应用版本、时间和计数。不记录请求正文、搜索文本或 Warframe 账号数据。这些记录只能使用另行配置的管理员 Bearer 令牌读取，默认在服务器上保留最多 30 天（可配置）；由于 Render 默认文件系统是临时的，重新部署后统计可能被重置。未发送版本的客户端记为 `unknown`。这些数据仅用于运行监控和故障排查，不用于广告。
+Warframe Nexus 不需要账号，也不包含广告。托管在 Render 的 API 会记录基础请求统计，以便运营者监控服务负载：来源 IP 地址、请求的 API 路径或静态资源类别、随请求发送的页面／应用版本、时间和计数。不记录请求正文、搜索文本或 Warframe 账号数据。这些记录只能使用另行配置的管理员 Bearer 令牌读取，默认在服务器上保留最多 30 天（可配置）；由于 Render 默认文件系统是临时的，重新部署后统计可能被重置。未发送版本的客户端记为 `unknown`。这些数据仅用于运行监控和故障排查，不用于广告。
 
 根据所使用的版本，应用会为了实现功能联系以下公共服务：
 

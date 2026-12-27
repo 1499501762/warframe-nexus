@@ -12,8 +12,8 @@ import {
 import { loadOfficialWorldstate } from './src/official.mjs';
 import {
   RequestStatsStore,
-  normalizeStatsApi,
   normalizeStatsIp,
+  normalizeStatsResource,
   statsAuthorized,
 } from './src/request-stats.mjs';
 import { WeaponStoreService } from './src/weapon-store-service.mjs';
@@ -478,11 +478,11 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  const statsApi = normalizeStatsApi(url.pathname);
-  if (statsApi) {
+  const statsResource = normalizeStatsResource(url.pathname);
+  if (statsResource) {
     requestStats.record({
       ip,
-      api: statsApi,
+      api: statsResource,
       version: url.searchParams.get('v') ?? request.headers['x-wf-nexus-version'] ?? '',
     });
   }
