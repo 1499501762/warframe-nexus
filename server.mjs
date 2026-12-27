@@ -10,11 +10,17 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { loadOfficialWorldstate } from './src/official.mjs';
+import {
+  RequestStatsStore,
+  normalizeStatsApi,
+  statsAuthorized,
+} from './src/request-stats.mjs';
 import { WeaponStoreService } from './src/weapon-store-service.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const CACHE_DIR = path.join(ROOT, '.cache');
+const STATS_DIR = path.join(ROOT, '.data');
 const PORT = Number.parseInt(process.env.PORT || '4173', 10);
 const HOST = process.env.HOST || '127.0.0.1';
 const API_TTL_MS = 30_000;
@@ -56,6 +62,16 @@ const inflight = new Map();
 const gzipCache = new Map();
 const rateBuckets = new Map();
 const weaponStoreService = new WeaponStoreService();
+const statsToken = process.env.WF_NEXUS_STATS_TOKEN || '';
+const statsFilePath = process.env.WF_NEXUS_STATS_FILE === 'off'
+  ? null
+  : process.env.WF_NEXUS_STATS_FILE || path.join(STATS_DIR, 'request-stats.json');
+const requestStats = new RequestStatsStore({
+  filePath: statsFilePath,
+  retentionDays: readIntEnv('WF_NEXUS_STATS_RETENTION_DAYS', 30),
+  flushDelayMs: readIntEnv('WF_NEXUS_STATS_FLUSH_MS', 5_000),
+});
+await requestStats.load();
 
 function readIntEnv(name, fallback) {
   const value = Number.parseInt(process.env[name] || '', 10);
@@ -453,9 +469,55 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  const statsApi = normalizeStatsApi(url.pathname);
+  if (statsApi) {
+    requestStats.record({
+      ip,
+      api: statsApi,
+      version: url.searchParams.get('v') ?? request.headers['x-wf-nexus-version'] ?? '',
+    });
+  }
+
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     response.writeHead(405, { Allow: 'GET, HEAD' });
     response.end();
+    return;
+  }
+
+  if (url.pathname === '/api/stats') {
+    if (!takeToken(`stats:${ip}`, 30, 1_000)) {
+      sendJson(response, 429, { error: 'rate_limited' }, { 'Retry-After': '1' });
+      return;
+    }
+    if (!statsToken) {
+      sendJson(response, 503, {
+        error: 'stats_disabled',
+        message: 'Set WF_NEXUS_STATS_TOKEN to enable request statistics.',
+      });
+      return;
+    }
+    if (!statsAuthorized(request, statsToken)) {
+      sendJson(response, 401, { error: 'unauthorized' }, { 'WWW-Authenticate': 'Bearer' });
+      return;
+    }
+    const date = url.searchParams.get('date');
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      sendJson(response, 400, { error: 'invalid_date' });
+      return;
+    }
+    const rawLimit = url.searchParams.get('limit');
+    const limit = rawLimit === null ? 500 : Number.parseInt(rawLimit, 10);
+    if (!Number.isFinite(limit) || limit < 1) {
+      sendJson(response, 400, { error: 'invalid_limit' });
+      return;
+    }
+    sendJson(response, 200, requestStats.snapshot({
+      date,
+      api: url.searchParams.get('api'),
+      version: url.searchParams.get('version'),
+      ip: url.searchParams.get('ip'),
+      limit,
+    }));
     return;
   }
 
@@ -531,7 +593,10 @@ server.listen(PORT, HOST, () => {
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     weaponStoreService.dispose();
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 3000).unref();
+    const finish = () => {
+      void requestStats.close().finally(() => process.exit(0));
+    };
+    server.close(finish);
+    setTimeout(finish, 2500).unref();
   });
 }

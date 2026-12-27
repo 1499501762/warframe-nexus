@@ -79,6 +79,19 @@ npm start
 | `NODE_USE_ENV_PROXY` | 空 | 设为 `1` 时让 Node 使用上述代理变量 |
 | `WF_FRESH_MIN_INTERVAL_MS` | `5000` | 手动 `fresh=1` 刷新的最小间隔 |
 | `WF_ALLOWED_ORIGINS` | Pages、Render 和本地来源 | 逗号分隔的 CORS 白名单 |
+| `WF_NEXUS_STATS_TOKEN` | 空 | `/api/stats` 的 Bearer 令牌；为空时统计接口关闭 |
+| `WF_NEXUS_STATS_FILE` | `.data/request-stats.json` | 请求统计快照路径；设为 `off` 可关闭持久化 |
+| `WF_NEXUS_STATS_RETENTION_DAYS` | `30` | 聚合请求统计保留的 UTC 天数 |
+| `WF_NEXUS_STATS_FLUSH_MS` | `5000` | 写入统计快照前的防抖间隔 |
+
+服务器按 UTC 日期聚合 API 请求的来源 IP、API 路径和页面／应用版本（`v` 查询参数）。使用 `Authorization: Bearer <WF_NEXUS_STATS_TOKEN>` 请求 `GET /api/stats`，可获得 JSON 汇总（`byDate`、`byApi`、`byVersion`、`byIp`）以及每个组合的 `count`／`lastSeenAt`。可选过滤参数为 `date=YYYY-MM-DD`、`api=/api/worldstate`、`version=1.3.5`、`ip=...` 与 `limit=1..5000`。统计接口自身的请求不计入统计。未发送版本的客户端记为 `unknown`。快照保存在服务器文件系统；Render 默认文件系统是临时的，重新部署可能重置统计。
+
+示例：
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:WF_NEXUS_STATS_TOKEN" }
+Invoke-RestMethod -Uri 'http://127.0.0.1:4173/api/stats?date=2026-12-27' -Headers $headers
+```
 
 使用本地代理的示例：
 
@@ -106,6 +119,7 @@ npm run dev
    - Health Check Path：`/api/health`
    - 环境变量：`HOST=0.0.0.0`
    - 环境变量：`NODE_VERSION=22`
+   - 环境变量：`WF_NEXUS_STATS_TOKEN=<设置一个足够长的随机密钥>`（读取 `/api/stats` 时必需）
 3. 部署后测试 `/api/health` 与 `/api/worldstate?lang=zh`。
 
 Render 免费 Web Service 闲置约 15 分钟后休眠，再次启动可能需要约一分钟。常开计算方案为 `0.5c-512mb`（旧称 `starter`），约为 **$7/月**。可选的 Blueprint 配置位于 `render.yaml`，使用 Singapore 区域和该方案 ID。
@@ -211,7 +225,7 @@ Windows 版本由 SignPath.io 提供免费代码签名，证书由 SignPath Foun
 
 ## 隐私
 
-Warframe Nexus 不需要账号，不包含分析、广告或遥测。
+Warframe Nexus 不需要账号，也不包含广告。托管在 Render 的 API 会记录基础请求统计，以便运营者监控服务负载：来源 IP 地址、请求的 API 路径、随请求发送的页面／应用版本、时间和计数。不记录请求正文、搜索文本或 Warframe 账号数据。这些记录只能使用另行配置的管理员 Bearer 令牌读取，默认在服务器上保留最多 30 天（可配置）；由于 Render 默认文件系统是临时的，重新部署后统计可能被重置。未发送版本的客户端记为 `unknown`。这些数据仅用于运行监控和故障排查，不用于广告。
 
 根据所使用的版本，应用会为了实现功能联系以下公共服务：
 
@@ -219,7 +233,7 @@ Warframe Nexus 不需要账号，不包含分析、广告或遥测。
 - 官方每周 Warframe 裂罅交易数据
 - GitHub Releases：检查自动更新
 
-本地 OCR 在用户电脑上运行，不会上传截图。外部链接只有在用户点击后才会通过系统浏览器或邮件客户端打开。项目不会主动收集个人信息。与其他任何互联网请求一样，第三方服务提供商可能收到 IP 地址等标准请求元数据。
+本地 OCR 在用户电脑上运行，不会上传截图。外部链接只有在用户点击后才会通过系统浏览器或邮件客户端打开。项目不会主动收集 Warframe 账号信息或截图。与其他任何互联网请求一样，第三方服务提供商可能收到 IP 地址等标准请求元数据。
 
 网页版会把语言、主题、布局、待办状态和数据缓存保存在浏览器本地；桌面版把偏好和缓存保存在 Electron 用户数据目录。
 

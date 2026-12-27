@@ -79,6 +79,19 @@ Useful environment variables:
 | `NODE_USE_ENV_PROXY` | empty | Set to `1` to let Node use the proxy variables |
 | `WF_FRESH_MIN_INTERVAL_MS` | `5000` | Minimum interval for manual `fresh=1` refreshes |
 | `WF_ALLOWED_ORIGINS` | Pages, Render, and local origin | Comma-separated CORS allowlist |
+| `WF_NEXUS_STATS_TOKEN` | empty | Bearer token for `/api/stats`; the statistics endpoint is disabled when empty |
+| `WF_NEXUS_STATS_FILE` | `.data/request-stats.json` | Request-statistics snapshot path; set to `off` to disable persistence |
+| `WF_NEXUS_STATS_RETENTION_DAYS` | `30` | Number of UTC days of aggregated request statistics to retain |
+| `WF_NEXUS_STATS_FLUSH_MS` | `5000` | Debounce interval before writing the statistics snapshot |
+
+The server aggregates API requests by source IP address, API path, and page/app version (`v` query parameter) per UTC day. Query `GET /api/stats` with `Authorization: Bearer <WF_NEXUS_STATS_TOKEN>` to receive JSON summaries (`byDate`, `byApi`, `byVersion`, `byIp`) and per-combination `count`/`lastSeenAt` values. Optional query filters are `date=YYYY-MM-DD`, `api=/api/worldstate`, `version=1.3.5`, `ip=...`, and `limit=1..5000`. Statistics requests themselves are not counted. Clients that do not send a version are recorded as `unknown`. The snapshot lives on the server filesystem and Render's default filesystem is temporary, so redeploys can reset it.
+
+Example:
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:WF_NEXUS_STATS_TOKEN" }
+Invoke-RestMethod -Uri 'http://127.0.0.1:4173/api/stats?date=2026-12-27' -Headers $headers
+```
 
 Example with a local proxy:
 
@@ -106,6 +119,7 @@ The repository includes [`render.yaml`](render.yaml) for a Render Web Service th
    - Health check path: `/api/health`
    - Environment variable: `HOST=0.0.0.0`
    - Environment variable: `NODE_VERSION=22`
+   - Environment variable: `WF_NEXUS_STATS_TOKEN=<choose a long random secret>` (required to read `/api/stats`)
 3. Deploy and test `/api/health` and `/api/worldstate?lang=zh`.
 
 Render's free Web Service sleeps after about 15 minutes of inactivity and may take about a minute to start again. The paid always-on compute plan is `0.5c-512mb` (formerly called `starter`), approximately $7/month. The optional Blueprint in `render.yaml` uses the Singapore region and that plan ID.
@@ -211,7 +225,7 @@ Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 
 ## Privacy
 
-Warframe Nexus does not require an account and does not include analytics, advertising, or telemetry.
+Warframe Nexus does not require an account and does not include advertising. The hosted Render API records basic request statistics so the operator can monitor service load: source IP address, requested API path, page/app version supplied with the request, timestamp, and count. It does not record request bodies, search text, or Warframe account data. These records are available only with the separately configured administrator bearer token, are kept on the server for up to 30 days by default (configurable), and may be reset when the service is redeployed because Render's default filesystem is temporary. Clients that do not send a version are counted as `unknown`. The data is used for operational monitoring and troubleshooting, not advertising.
 
 Depending on the version used, the application contacts these public services to provide functionality:
 
@@ -219,7 +233,7 @@ Depending on the version used, the application contacts these public services to
 - The official weekly Warframe Riven trade dataset
 - GitHub Releases for automatic update checks
 
-The local OCR implementation runs on the user's computer and does not upload screenshots. External links are opened in the system browser or mail client only after the user clicks them. No personal information is intentionally collected by the project. As with any internet request, third-party service providers may receive standard request metadata such as IP addresses.
+The local OCR implementation runs on the user's computer and does not upload screenshots. External links are opened in the system browser or mail client only after the user clicks them. No Warframe account information or screenshots are intentionally collected. As with any internet request, third-party service providers may receive standard request metadata such as IP addresses.
 
 The web version stores language, theme, layout, to-do state, and data caches locally in the browser. The desktop version stores its preferences and caches in the Electron user-data directory.
 
