@@ -50,6 +50,7 @@ const HIDDEN_KEY = 'wf-nexus-worldstate-hidden';
 const COMPLETED_KEY = WORLDSTATE_COMPLETED_KEY;
 const LAYOUT_VERSION_KEY = 'wf-nexus-worldstate-layout-version';
 const LAYOUT_VERSION = '13';
+const WEAPON_STORES_MIN_REFRESH_MS = 30_000;
 
 const COMPLETABLE_MODULES = new Set([
   'arbitration', 'sortie', 'archon', 'nightwave', 'circuit',
@@ -1561,6 +1562,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let remoteWeaponStores = getCachedRemoteWeaponStores();
   let weaponStoresAlive = true;
   let weaponStoresLoading = false;
+  let weaponStoresLoadedAt = 0;
   let layoutOrder = loadLayoutOrder();
   let currentModules = null;
   let currentWarning = null;
@@ -2717,9 +2719,11 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
 
   function refreshWeaponStores() {
     if (weaponStoresLoading) return;
+    if (Date.now() - weaponStoresLoadedAt < WEAPON_STORES_MIN_REFRESH_MS) return;
     weaponStoresLoading = true;
     fetchRemoteWeaponStores().then((payload) => {
       if (!weaponStoresAlive || !payload?.data) return;
+      weaponStoresLoadedAt = Date.now();
       const next = payload.data;
       if (JSON.stringify(next) === JSON.stringify(remoteWeaponStores)) return;
       remoteWeaponStores = next;
@@ -2761,6 +2765,10 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     node: page,
     update,
     setLoading,
+    refreshDerived() {
+      if (!currentModel) return;
+      renderBody({ preserveScroll: true });
+    },
     _cleanup() {
       weaponStoresAlive = false;
       endDrag(false);

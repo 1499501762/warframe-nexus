@@ -31,6 +31,7 @@
   "common.less": "Show less",
   "common.notAvailable": "N/A",
   "common.optional": "optional",
+  "common.snapshotExpired": "The static snapshot has expired and no current data is available.",
   "feature.live.name": "Worldstate",
   "feature.live.desc": "World time, Darvo's deal, Nightwave, arbitration, alerts, invasions, events, sortie, Archon Hunt, Deep/Temporal Archimedea, and void fissures.",
   "feature.live.keywords": "worldstate live clock open world earth cetus orb vallis cambion drift zariman duviri darvo nightwave arbitration alerts invasions events sortie archon deep archimedea temporal fissure steel path void storm",

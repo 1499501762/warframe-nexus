@@ -9,6 +9,10 @@ directories:
 files:
   - electron/**
   - src/official.mjs
+  - src/weapon-store-service.mjs
+  - src/vendor-rotation.mjs
+  - src/wiki-weapon-stores.mjs
+  - public/js/weapon-stores.js
   - package.json
   - from: .cache/electron-docs
     to: docs

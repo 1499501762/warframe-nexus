@@ -1,4 +1,5 @@
 import { loadOfficialWorldstate } from '../src/official.mjs';
+import { WeaponStoreService } from '../src/weapon-store-service.mjs';
 
 export const DEFAULT_RENDER_API_BASE = 'https://warframe-nexus-zjm.onrender.com';
 export const DEFAULT_RENDER_TIMEOUT_MS = 8000;
@@ -30,9 +31,10 @@ function isWorldstateData(data) {
 }
 
 /**
- * Electron API client. Every request goes to the Render API first. If that
- * request fails, times out, or returns malformed data, the same call is made
- * directly to the official feed from the local main process.
+ * Electron API client. Worldstate requests go to the Render API first, then
+ * directly to the official feed from the local main process if Render fails,
+ * times out, or returns malformed data. Weapon-store requests use the same
+ * Render-first policy and fall back to the local vendor-rotation/wiki service.
  */
 export function createWorldstateClient({
   fetchImpl = globalThis.fetch,
@@ -42,11 +44,13 @@ export function createWorldstateClient({
     'WF_NEXUS_DESKTOP_RENDER_TIMEOUT_MS',
     DEFAULT_RENDER_TIMEOUT_MS,
   ),
+  weaponStoreService = null,
 } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('fetch is not available');
   if (typeof loadOfficial !== 'function') throw new Error('official loader is not available');
 
   const base = new URL(renderApiBase.endsWith('/') ? renderApiBase : `${renderApiBase}/`);
+  const localWeaponStoreService = weaponStoreService || new WeaponStoreService();
   let queue = Promise.resolve();
 
   async function fetchRender({ lang, region, fresh }) {
@@ -162,7 +166,7 @@ export function createWorldstateClient({
     return next;
   }
 
-  async function fetchWeaponStores() {
+  async function fetchWeaponStoresFromRender() {
     const url = new URL('api/weapon-stores', base);
     let response;
     try {
@@ -193,5 +197,35 @@ export function createWorldstateClient({
     return payload;
   }
 
-  return { fetchWorldstate, fetchWeaponStores };
+  async function fetchWeaponStores() {
+    try {
+      return await fetchWeaponStoresFromRender();
+    } catch (renderError) {
+      console.warn(`[desktop] Weapon-store ${errorMessage(renderError)}; trying local vendor/wiki sources`);
+      try {
+        const payload = await localWeaponStoreService.getEnvelope();
+        return {
+          ...payload,
+          meta: {
+            ...(payload?.meta || {}),
+            desktopSource: 'local',
+            fallbackFromRender: true,
+            fallbackReason: errorMessage(renderError),
+          },
+        };
+      } catch (localError) {
+        const combined = new Error(
+          `${errorMessage(renderError)}; local weapon-store fallback failed: ${errorMessage(localError)}`,
+        );
+        combined.code = 'WEAPON_STORES_UNAVAILABLE';
+        throw combined;
+      }
+    }
+  }
+
+  function dispose() {
+    localWeaponStoreService.dispose?.();
+  }
+
+  return { fetchWorldstate, fetchWeaponStores, dispose };
 }

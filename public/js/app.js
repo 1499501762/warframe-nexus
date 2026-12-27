@@ -17,12 +17,15 @@ import { createDropsPage, DROPS_UPDATED_EVENT } from './pages/drops.js';
 import { renderNotFound, renderPlaceholder } from './pages/placeholder.js';
 import { loadSteelPathIncursions } from './steel-path-incursions.js';
 import { loadVersionedJson } from './versioned-data.js';
+import { getStaticWorldstateFreshness } from './worldstate-freshness.js';
 
 const THEME_KEY = 'wf-nexus-theme';
 const LANG_KEY = 'wf-nexus-lang';
 const REGION_KEY = 'wf-nexus-region';
 const REFRESH_MS = 5 * 60_000;
 const FETCH_TIMEOUT_MS = 25_000;
+const WORLDSTATE_API_TIMEOUT_MS = 8_000;
+const STATIC_WORLDSTATE_STALE_CODE = 'static-worldstate-stale';
 
 function normalizeRegion(value) {
   return value === 'cn' ? 'cn' : 'global';
@@ -469,16 +472,30 @@ function renderRoute(options = {}) {
   if (feature.id === 'todo') {
     const token = state.renderToken;
     const key = dataKey(state.lang, state.region);
-    const cached = state.data.get(key);
+    const cached = getUsableWorldstateCache(key);
     let page;
     const refreshTodoModel = async () => {
-      const { raw, meta } = await loadWorldstate(state.lang, { region: state.region });
-      if (token !== state.renderToken || state.page !== page) {
-        throw new Error('Todo page is no longer active');
-      }
-      const model = normalizeWorldstate(raw, new Date(), { arbitrationSchedule: state.arbitration });
-      state.data.set(key, { model, meta, fetchedAt: Date.now() });
-      return { model, meta };
+      const applyWorldstate = (raw, meta) => {
+        if (token !== state.renderToken || state.page !== page) return null;
+        const model = normalizeWorldstate(raw, new Date(), {
+          arbitrationSchedule: state.arbitration,
+        });
+        state.data.set(key, { model, meta, fetchedAt: Date.now() });
+        return { model, meta };
+      };
+      const hasModel = Boolean(getUsableWorldstateCache(key)?.model);
+      const { raw, meta } = await loadWorldstate(state.lang, {
+        region: state.region,
+        onStatic: hasModel
+          ? undefined
+          : (result) => {
+            const applied = applyWorldstate(result.raw, result.meta);
+            if (applied) page.update({ ...applied, error: null });
+          },
+      });
+      const applied = applyWorldstate(raw, meta);
+      if (!applied) throw new Error('Todo page is no longer active');
+      return applied;
     };
     page = createTodoPage({
       i18n: state.i18n,
@@ -502,7 +519,10 @@ function renderRoute(options = {}) {
       if (options.focus !== false) focusMain();
     }).catch((error) => {
       if (token !== state.renderToken || state.page !== page) return;
-      page.update({ error: error?.message || 'Network error' });
+      const message = error?.code === STATIC_WORLDSTATE_STALE_CODE
+        ? state.i18n.t('common.snapshotExpired')
+        : (error?.message || 'Network error');
+      page.update({ error: message });
     });
     return;
   }
@@ -583,7 +603,7 @@ function renderRoute(options = {}) {
     return;
   }
 
-  const cached = state.data.get(dataKey(state.lang, state.region));
+  const cached = getUsableWorldstateCache(dataKey(state.lang, state.region));
   const hasModel = Boolean(cached?.model);
   state.pendingSection = preserveScroll ? null : (route.section || null);
   const page = createLivePage({
@@ -648,7 +668,7 @@ function applyArbitrationBundle(bundle) {
 
 function refreshModelsWithArbitration(schedule) {
   for (const [key, raw] of state.raw.entries()) {
-    const existing = state.data.get(key);
+    const existing = getUsableWorldstateCache(key);
     if (!existing?.model) continue;
     try {
       const model = normalizeWorldstate(raw, new Date(), { arbitrationSchedule: schedule });
@@ -695,14 +715,78 @@ function externalApiBase() {
   return new URL(value, document.baseURI);
 }
 
-async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
+function assertFreshStaticWorldstate(result) {
+  const freshness = getStaticWorldstateFreshness(result.meta, result.raw);
+  if (freshness.fresh) return result;
+  const error = new Error('Static worldstate snapshot is stale');
+  error.code = STATIC_WORLDSTATE_STALE_CODE;
+  error.ageMs = freshness.ageMs;
+  throw error;
+}
+
+function isStaticWorldstateCacheFresh(entry, now = Date.now()) {
+  if (!entry?.meta?.static) return true;
+  return getStaticWorldstateFreshness(entry.meta, null, now).fresh;
+}
+
+function getUsableWorldstateCache(key, now = Date.now()) {
+  const entry = state.data.get(key);
+  if (!entry) return null;
+  return isStaticWorldstateCacheFresh(entry, now) ? entry : null;
+}
+
+function purgeExpiredStaticWorldstate(now = Date.now()) {
+  for (const [key, entry] of state.data) {
+    if (!entry?.meta?.static || isStaticWorldstateCacheFresh(entry, now)) continue;
+    state.data.delete(key);
+    state.raw.delete(key);
+  }
+}
+
+function expireStaleStaticWorldstateView(now = Date.now()) {
+  const route = parseHash().page;
+  const key = dataKey(state.lang, state.region);
+  const cached = state.data.get(key);
+  const expiredCurrent = (route === 'live' || route === 'todo')
+    && Boolean(cached?.meta?.static)
+    && !isStaticWorldstateCacheFresh(cached, now);
+  purgeExpiredStaticWorldstate(now);
+  if (!expiredCurrent) return;
+  if (!state.page) return;
+  if (route === 'live') {
+    state.page.update?.({ model: null, meta: null, error: null, loading: true });
+    if (!state.loading) refreshLive(false);
+  } else {
+    renderRoute({ focus: false });
+  }
+}
+
+async function readStaticWorldstate(lang, region) {
+  const payload = await fetchJson(new URL(
+    `data/${region === 'cn' ? 'worldstate-cn.json' : 'worldstate.json'}`,
+    document.baseURI,
+  ));
+  if (!payload || !payload.data) throw new Error('Malformed static worldstate snapshot');
+  return assertFreshStaticWorldstate({
+    raw: payload.data,
+    meta: {
+      ...(payload.meta || {}),
+      lang,
+      region,
+      stale: false,
+      static: true,
+    },
+  });
+}
+
+async function loadWorldstate(lang, { fresh = false, region = 'global', onStatic = null } = {}) {
   const embedded = globalThis.__WF_NEXUS_EMBEDDED__;
   const staticMode = document.querySelector('meta[name="wf-nexus-mode"]')?.content === 'static'
     || Boolean(embedded);
   const embeddedSnapshot = embedded?.snapshots?.[region]
     || (region === 'global' ? embedded?.snapshot : null);
   if (embeddedSnapshot) {
-    return {
+    return assertFreshStaticWorldstate({
       raw: embeddedSnapshot.data,
       meta: {
         ...(embeddedSnapshot.meta || {}),
@@ -711,10 +795,39 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
         stale: false,
         static: true,
       },
-    };
+    });
   }
 
   const desktop = globalThis.wfNexusDesktop;
+  const apiBase = desktop ? null : externalApiBase();
+  const hasLiveSource = typeof desktop?.fetchWorldstate === 'function'
+    || Boolean(apiBase)
+    || (!staticMode && !desktop);
+  let staticResult = null;
+  let staticError = null;
+  let staticAttempted = false;
+  const preloadStatic = async () => {
+    staticAttempted = true;
+    try {
+      staticResult = await readStaticWorldstate(lang, region);
+      return staticResult;
+    } catch (error) {
+      staticError = error;
+      return null;
+    }
+  };
+
+  if (onStatic && hasLiveSource) {
+    const initial = await preloadStatic();
+    if (initial) {
+      try {
+        onStatic(initial);
+      } catch (error) {
+        console.warn('Could not display static worldstate snapshot:', error);
+      }
+    }
+  }
+
   let externalError = null;
   if (typeof desktop?.fetchWorldstate === 'function') {
     try {
@@ -738,7 +851,6 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
       externalError = error;
     }
   }
-  const apiBase = desktop ? null : externalApiBase();
   if (apiBase) {
     try {
       const base = apiBase.href.endsWith('/') ? apiBase.href : `${apiBase.href}/`;
@@ -746,7 +858,7 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
       url.searchParams.set('lang', lang);
       url.searchParams.set('region', region);
       if (fresh) url.searchParams.set('fresh', '1');
-      const payload = await fetchJson(url);
+      const payload = await fetchJson(url, WORLDSTATE_API_TIMEOUT_MS);
       if (!payload || !payload.data) throw new Error('Malformed external worldstate response');
       if (region === 'cn' && payload.meta?.region !== 'cn') {
         throw new Error('External API did not return China worldstate');
@@ -771,7 +883,7 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
       const url = new URL(`api/worldstate?lang=${encodeURIComponent(lang)}`, document.baseURI);
       url.searchParams.set('region', region);
       if (fresh) url.searchParams.set('fresh', '1');
-      const payload = await fetchJson(url);
+      const payload = await fetchJson(url, WORLDSTATE_API_TIMEOUT_MS);
       if (!payload || !payload.data) throw new Error('Malformed worldstate response');
       return { raw: payload.data, meta: payload.meta || { lang, fetchedAt: new Date().toISOString() } };
     } catch (error) {
@@ -782,24 +894,27 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
   // GitHub Pages is static and cannot proxy the official feed (the official
   // endpoint does not send CORS headers). Use the build-time official
   // snapshot generated by `npm run build:pages`.
-  try {
-    const snapshotName = region === 'cn' ? 'worldstate-cn.json' : 'worldstate.json';
-    const payload = await fetchJson(new URL(`data/${snapshotName}`, document.baseURI));
-    if (!payload || !payload.data) throw new Error('Malformed static worldstate snapshot');
+  if (staticResult) {
+    try {
+      assertFreshStaticWorldstate(staticResult);
+    } catch (error) {
+      staticResult = null;
+      staticError = error;
+      staticAttempted = true;
+    }
+  }
+  if (!staticResult && !staticAttempted) await preloadStatic();
+  if (staticResult) {
     return {
-      raw: payload.data,
+      raw: staticResult.raw,
       meta: {
-        ...(payload.meta || {}),
-        lang,
-        region,
-        stale: false,
-        static: true,
+        ...staticResult.meta,
         serverStarting: !desktop && Boolean(externalError),
       },
     };
-  } catch (staticError) {
-    throw externalError || serverError || staticError;
   }
+  if (staticError?.code === STATIC_WORLDSTATE_STALE_CODE) throw staticError;
+  throw externalError || serverError || staticError || new Error('Could not load worldstate');
 }
 
 function retryAfterMs(value) {
@@ -830,21 +945,36 @@ async function refreshLive(manual = false, renderToken = state.renderToken) {
   state.page?.setLoading(true);
   try {
     const cacheKey = dataKey(lang, region);
+    const cached = getUsableWorldstateCache(cacheKey);
+    const applyWorldstate = (result, loading) => {
+      if (renderToken !== state.renderToken || lang !== state.lang || region !== state.region) return null;
+      state.raw.set(cacheKey, result.raw);
+      const model = normalizeWorldstate(result.raw, new Date(), {
+        arbitrationSchedule: state.arbitration,
+      });
+      state.data.set(cacheKey, { model, meta: result.meta, fetchedAt: Date.now() });
+      state.page?.update({ model, meta: result.meta, error: null, loading });
+      return { model, meta: result.meta };
+    };
     const arbitrationPromise = state.arbitration ? null : loadArbitrationData();
-    const { raw, meta } = await loadWorldstate(lang, { fresh: manual, region });
-    if (renderToken !== state.renderToken || lang !== state.lang || region !== state.region) return;
-    state.raw.set(cacheKey, raw);
-    const model = normalizeWorldstate(raw, new Date(), { arbitrationSchedule: state.arbitration });
+    const { raw, meta } = await loadWorldstate(lang, {
+      fresh: manual,
+      region,
+      onStatic: cached?.model
+        ? undefined
+        : (result) => {
+          applyWorldstate(result, true);
+        },
+    });
+    if (!applyWorldstate({ raw, meta }, false)) return;
     state.refreshFailures = 0;
-    state.data.set(cacheKey, { model, meta, fetchedAt: Date.now() });
-    state.page?.update({ model, meta, error: null, loading: false });
     arbitrationPromise?.then((arbitrationSchedule) => {
       if (!arbitrationSchedule
         || renderToken !== state.renderToken
         || lang !== state.lang
         || region !== state.region) return;
       const latestRaw = state.raw.get(cacheKey);
-      const latest = state.data.get(cacheKey);
+      const latest = getUsableWorldstateCache(cacheKey);
       if (!latestRaw || !latest) return;
       const refreshed = normalizeWorldstate(latestRaw, new Date(), { arbitrationSchedule });
       state.data.set(cacheKey, { ...latest, model: refreshed });
@@ -862,13 +992,24 @@ async function refreshLive(manual = false, renderToken = state.renderToken) {
     const retryAfter = retryAfterMs(error?.retryAfter);
     const backoff = Math.min(300_000, 15_000 * 2 ** Math.min(state.refreshFailures - 1, 5));
     state.refreshBlockedUntil = Date.now() + Math.max(retryAfter, backoff);
-    const previous = state.data.get(dataKey(lang, region));
-    state.data.set(dataKey(lang, region), {
-      ...(previous || {}),
-      error: error?.message || 'Network error',
-    });
+    const cacheKey = dataKey(lang, region);
+    const previous = state.data.get(cacheKey);
+    const previousStaticExpired = Boolean(previous?.meta?.static)
+      && !isStaticWorldstateCacheFresh(previous, Date.now());
+    const showSnapshotExpired = previousStaticExpired
+      || (error?.code === STATIC_WORLDSTATE_STALE_CODE && !previous?.model);
+    const message = showSnapshotExpired
+      ? state.i18n.t('common.snapshotExpired')
+      : (error?.message || 'Network error');
+    if (previousStaticExpired) {
+      state.data.delete(cacheKey);
+      state.raw.delete(cacheKey);
+    } else {
+      state.data.set(cacheKey, { ...(previous || {}), error: message });
+    }
     state.page?.update({
-      error: error?.message || 'Network error',
+      ...(previousStaticExpired ? { model: null, meta: null } : {}),
+      error: message,
       loading: false,
     });
   } finally {
@@ -976,6 +1117,7 @@ function setupControls() {
 function updateCountdowns() {
   if (!state.i18n) return;
   const now = Date.now();
+  expireStaleStaticWorldstateView(now);
   for (const node of document.querySelectorAll('[data-expiry]')) {
     const end = Date.parse(node.dataset.expiry);
     if (!Number.isFinite(end)) continue;
@@ -991,7 +1133,7 @@ function updateCountdowns() {
     });
   if (!hasEndedCycle || parseHash().page !== 'live' || document.visibilityState !== 'visible') return;
 
-  const cached = state.data.get(dataKey(state.lang, state.region));
+  const cached = getUsableWorldstateCache(dataKey(state.lang, state.region));
   if (!cached || cached.meta?.static) return;
   if (now < state.expiryRefreshAfter) return;
 
@@ -1050,7 +1192,7 @@ function setupAutoRefresh() {
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     if (parseHash().page !== 'live') return;
-    const cached = state.data.get(dataKey(state.lang, state.region));
+    const cached = getUsableWorldstateCache(dataKey(state.lang, state.region));
     const refreshAfter = cached?.meta?.static ? 5 * 60_000 : REFRESH_MS;
     if (cached && Date.now() - cached.fetchedAt < refreshAfter) return;
     refreshLive(false);
@@ -1059,7 +1201,7 @@ function setupAutoRefresh() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     if (parseHash().page !== 'live') return;
-    const cached = state.data.get(dataKey(state.lang, state.region));
+    const cached = getUsableWorldstateCache(dataKey(state.lang, state.region));
     const refreshAfter = cached?.meta?.static ? 5 * 60_000 : REFRESH_MS;
     if (!cached || Date.now() - cached.fetchedAt >= refreshAfter) refreshLive(false);
   });
@@ -1174,17 +1316,21 @@ function setupStorageSync() {
   });
 }
 
+function refreshSteelPathViews() {
+  const page = parseHash().page;
+  if (page !== 'live' && page !== 'todo') return;
+  state.page?.refreshDerived?.();
+}
+
 async function init() {
   applyTheme(currentTheme());
   state.lang = normalizeLang(readStorage(LANG_KEY) || detectLang());
   state.region = normalizeRegion(readStorage(REGION_KEY));
   await ensureLocaleAndTerms(state.lang);
   window.addEventListener(DROPS_UPDATED_EVENT, () => requestSoftRerender(['drops']));
-  void loadSteelPathIncursions(() => requestSoftRerender(['live', 'todo']))
+  void loadSteelPathIncursions(() => refreshSteelPathViews())
     .then((data) => {
-      if (data && ['live', 'todo'].includes(parseHash().page)) {
-        requestSoftRerender(['live', 'todo']);
-      }
+      if (data) refreshSteelPathViews();
     })
     .catch((error) => {
       console.warn('Could not prepare Steel Path incursion data:', error);

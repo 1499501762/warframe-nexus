@@ -244,7 +244,10 @@ if (!hasLock) {
       state: updaterState,
       isZh: () => /^zh/i.test(app.getLocale() || ''),
     });
-    app.on('before-quit', () => updater.dispose());
+    app.on('before-quit', () => {
+      client.dispose?.();
+      updater.dispose();
+    });
     Menu.setApplicationMenu(null);
     await createWindow(client);
 
