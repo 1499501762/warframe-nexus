@@ -5,6 +5,24 @@ export const DEFAULT_GREEN_SCREEN_CONFIG = Object.freeze({
   onlySelected: false,
   modules: [],
 });
+const GREEN_SCREEN_EXIT_IGNORE_SELECTOR = [
+  '.module',
+  '.panel',
+  '.tool-card',
+  '.glyph-card',
+  '.hero',
+  '.tab-group',
+  '.section-heading',
+  'dialog',
+  '[role="dialog"]',
+  'button',
+  'a',
+  'input',
+  'select',
+  'textarea',
+  'summary',
+  '[role="button"]',
+].join(', ');
 
 export function isGreenScreenQuery(search) {
   try {
@@ -47,6 +65,7 @@ export function greenScreenModuleAllowed(key, active, config) {
 let active = false;
 const listeners = new Set();
 let shortcutInstalled = false;
+let backgroundExitInstalled = false;
 
 function storedGreenScreenMode() {
   try {
@@ -86,6 +105,21 @@ export function setGreenScreenActive(next) {
   return active;
 }
 
+function isGreenScreenExitTarget(target) {
+  return Boolean(
+    target
+    && typeof target.closest === 'function'
+    && !target.closest(GREEN_SCREEN_EXIT_IGNORE_SELECTOR),
+  );
+}
+
+function handleBackgroundClick(event) {
+  if (!active || event.defaultPrevented) return;
+  if (document.querySelector('dialog[open]')) return;
+  if (!isGreenScreenExitTarget(event.target)) return;
+  setGreenScreenActive(false);
+}
+
 export function initGreenScreenMode(search = window.location.search) {
   if (isGreenScreenQuery(search) || storedGreenScreenMode()) setGreenScreenActive(true);
   if (!shortcutInstalled && typeof window !== 'undefined') {
@@ -95,6 +129,14 @@ export function initGreenScreenMode(search = window.location.search) {
       if (document.querySelector('dialog[open]')) return;
       setGreenScreenActive(false);
     });
+  }
+  if (
+    !backgroundExitInstalled
+    && typeof document !== 'undefined'
+    && typeof document.addEventListener === 'function'
+  ) {
+    backgroundExitInstalled = true;
+    document.addEventListener('click', handleBackgroundClick);
   }
   return active;
 }

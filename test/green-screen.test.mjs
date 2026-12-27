@@ -68,6 +68,8 @@ test('module selection only filters while green-screen mode is active', () => {
 
 test('green-screen mode restores and remembers its on/off state', () => {
   const storage = new Map();
+  let clickListener = null;
+  let dialogOpen = false;
   const previous = {
     localStorage: globalThis.localStorage,
     document: globalThis.document,
@@ -83,7 +85,10 @@ test('green-screen mode restores and remembers its on/off state', () => {
         toggle() {},
       },
     },
-    querySelector: () => null,
+    querySelector: () => (dialogOpen ? {} : null),
+    addEventListener(type, listener) {
+      if (type === 'click') clickListener = listener;
+    },
   };
   globalThis.window = {
     location: { search: '' },
@@ -101,6 +106,18 @@ test('green-screen mode restores and remembers its on/off state', () => {
     assert.equal(initGreenScreenMode(''), true);
     assert.equal(isGreenScreenActive(), true);
     assert.equal(storage.get(GREEN_SCREEN_MODE_KEY), 'on');
+
+    assert.equal(typeof clickListener, 'function');
+    clickListener({ defaultPrevented: false, target: { closest: () => null } });
+    assert.equal(isGreenScreenActive(), false);
+
+    setGreenScreenActive(true);
+    clickListener({ defaultPrevented: false, target: { closest: () => ({}) } });
+    assert.equal(isGreenScreenActive(), true);
+
+    dialogOpen = true;
+    clickListener({ defaultPrevented: false, target: { closest: () => null } });
+    assert.equal(isGreenScreenActive(), true);
   } finally {
     setGreenScreenActive(false);
     for (const [key, value] of Object.entries(previous)) {
