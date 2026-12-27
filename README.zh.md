@@ -84,7 +84,7 @@ npm start
 | `WF_NEXUS_STATS_RETENTION_DAYS` | `30` | 聚合请求统计保留的 UTC 天数 |
 | `WF_NEXUS_STATS_FLUSH_MS` | `5000` | 写入统计快照前的防抖间隔 |
 
-服务器按 UTC 日期聚合请求的来源 IP、请求目标与页面／应用版本（`v` 查询参数）。使用 `Authorization: Bearer <WF_NEXUS_STATS_TOKEN>` 请求 `GET /api/stats`，可获得 JSON 汇总（`byDate`、`byApi`、`byVersion`、`byIp`）以及每个组合的 `count`／`lastSeenAt`。`apiRequests` 与 `byApi` 只统计 `/api/*`；`byResource` 还会把静态应用流量（`web:*`）和 Render 内部健康检查（`system:health`）分桶，便于与 Render 的请求图对照。可选过滤参数为 `date=YYYY-MM-DD`、`api=/api/worldstate`（也接受 `api=web:js` 这样的资源桶）、`version=1.3.5`、`ip=...` 与 `limit=1..5000`。统计接口自身的请求不计入统计。未发送版本的客户端记为 `unknown`。快照保存在服务器文件系统；Render 默认文件系统是临时的，重新部署可能重置统计。
+服务器按 UTC 日期聚合请求的来源 IP、请求目标与页面／应用版本。对于 API 请求，版本来自 `v` 查询参数；静态数据文件的 `v` 是内容哈希，不会被当作应用版本。使用 `Authorization: Bearer <WF_NEXUS_STATS_TOKEN>` 请求 `GET /api/stats`，可获得 JSON 汇总（`byDate`、`byApi`、`byVersion`、`byIp`）以及每个组合的 `count`／`lastSeenAt`。`apiRequests` 与 `byApi` 只统计 `/api/*`；`byResource` 还会把静态应用流量（`web:*`）和 Render 内部健康检查（`system:health`）分桶，便于与 Render 的请求图对照。可选过滤参数为 `date=YYYY-MM-DD`、`api=/api/worldstate`（也接受 `api=web:js` 这样的资源桶）、`version=1.3.5`、`ip=...` 与 `limit=1..5000`。统计接口自身的请求不计入统计。未发送版本的客户端记为 `unknown`。快照保存在服务器文件系统；Render 默认文件系统是临时的，重新部署可能重置统计。
 
 示例：
 

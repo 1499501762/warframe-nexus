@@ -483,7 +483,9 @@ const server = http.createServer(async (request, response) => {
     requestStats.record({
       ip,
       api: statsResource,
-      version: url.searchParams.get('v') ?? request.headers['x-wf-nexus-version'] ?? '',
+      version: statsResource.startsWith('/api/')
+        ? url.searchParams.get('v') ?? request.headers['x-wf-nexus-version'] ?? ''
+        : request.headers['x-wf-nexus-version'] ?? '',
     });
   }
 
