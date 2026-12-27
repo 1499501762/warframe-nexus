@@ -9,6 +9,7 @@ directories:
 files:
   - electron/**
   - src/official.mjs
+  - src/weekly-vault.mjs
   - src/weapon-store-service.mjs
   - src/vendor-rotation.mjs
   - src/wiki-weapon-stores.mjs

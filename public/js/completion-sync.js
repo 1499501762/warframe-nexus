@@ -17,6 +17,7 @@ export const TODO_TASK_MODULES = Object.freeze({
   darvo: 'darvo',
   'nightwave:daily': 'nightwave',
   'nightwave:weekly': 'nightwave',
+  'clan-weekly': 'clanWeekly',
 });
 
 export const MODULE_TODO_TASKS = Object.freeze(
@@ -64,6 +65,7 @@ export function worldstateCompletionToken(key, model, now = Date.now()) {
   if (key === 'archon') {
     return `archon:${model.archon?.activation || weeklyCompletionToken(date)}`;
   }
+  if (key === 'clanWeekly') return `clanWeekly:${weeklyCompletionToken(date)}`;
   if (key === 'circuit') return `circuit:${weeklyCompletionToken(date)}`;
   if (key === 'archimedeaDeep' || key === 'archimedeaTemporal') {
     const kind = key === 'archimedeaDeep' ? 'deep' : 'temporal';
@@ -148,6 +150,8 @@ function todoTaskForModule(moduleKey, model, now) {
         ? { taskId: moduleKey, end: weeklyReset || null }
         : null;
     case 'nightwave:eximus':
+      return { taskId: moduleKey, end: weeklyReset || null };
+    case 'clan-weekly':
       return { taskId: moduleKey, end: weeklyReset || null };
     default:
       return null;
