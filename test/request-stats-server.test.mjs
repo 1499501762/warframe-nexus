@@ -62,18 +62,23 @@ test('server records API traffic and exposes aggregated statistics only with a b
   const base = `http://127.0.0.1:${port}`;
   try {
     await waitForServer(child);
-    assert.equal((await fetch(`${base}/api/health?v=1.3.5`, {
-      headers: { 'X-Forwarded-For': '203.0.113.10' },
-    })).status, 200);
-    assert.equal((await fetch(`${base}/api/health`, {
+    assert.equal((await fetch(`${base}/api/probe-one?v=1.3.5`, {
+      headers: {
+        'CF-Connecting-IP': '203.0.113.10',
+        'X-Forwarded-For': '198.51.100.99, 104.22.0.1',
+      },
+    })).status, 404);
+    assert.equal((await fetch(`${base}/api/probe-two`, {
       headers: { 'X-Forwarded-For': '198.51.100.7' },
-    })).status, 200);
-    assert.equal((await fetch(`${base}/api/not-a-route`, {
+    })).status, 404);
+    assert.equal((await fetch(`${base}/api/probe-three`, {
       headers: {
         'X-Forwarded-For': '2001:db8::7',
         'X-WF-Nexus-Version': '1.3.4',
       },
     })).status, 404);
+    const health = await fetch(`${base}/api/health`);
+    assert.equal(health.status, 200);
 
     assert.equal((await fetch(`${base}/api/stats`)).status, 401);
     assert.equal((await fetch(`${base}/api/stats`, {
@@ -91,12 +96,11 @@ test('server records API traffic and exposes aggregated statistics only with a b
       Object.fromEntries(stats.byVersion.map((item) => [item.version, item.requests])),
       { '1.3.5': 1, '1.3.4': 1, unknown: 1 },
     );
-    assert.equal(stats.byApi.find((item) => item.api === '/api/health').requests, 2);
-    assert.equal(stats.byApi.find((item) => item.api === '/api/*').requests, 1);
+    assert.equal(stats.byApi.find((item) => item.api === '/api/*').requests, 3);
     assert.equal(stats.byIp.find((item) => item.ip === '203.0.113.10').requests, 1);
     assert.equal(stats.byIp.find((item) => item.ip === '198.51.100.7').requests, 1);
     assert.equal(stats.byIp.find((item) => item.ip === '2001:db8::7').requests, 1);
-    assert.equal(stats.combinations.find((item) => item.version === '1.3.5').api, '/api/health');
+    assert.equal(stats.combinations.find((item) => item.version === '1.3.5').api, '/api/*');
 
     const filtered = await (await fetch(`${base}/api/stats?version=1.3.5`, {
       headers: { Authorization: 'Bearer integration-secret' },

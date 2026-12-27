@@ -6,7 +6,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const STATS_SCHEMA = 1;
 const VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,31}$/;
-const KNOWN_APIS = new Set(['/api/health', '/api/worldstate', '/api/weapon-stores']);
+const KNOWN_APIS = new Set(['/api/worldstate', '/api/weapon-stores']);
 
 function isoDay(timestamp) {
   return new Date(timestamp).toISOString().slice(0, 10);
@@ -39,7 +39,8 @@ export function normalizeStatsVersion(value) {
 /** Only API paths are tracked; unknown API routes are grouped to bound cardinality. */
 export function normalizeStatsApi(pathname) {
   if (typeof pathname !== 'string' || !pathname.startsWith('/api/')) return null;
-  if (pathname === '/api/stats') return null;
+  // Admin queries and Render's frequent internal health checks are not user traffic.
+  if (pathname === '/api/stats' || pathname === '/api/health') return null;
   return KNOWN_APIS.has(pathname) ? pathname : '/api/*';
 }
 

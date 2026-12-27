@@ -13,6 +13,7 @@ import { loadOfficialWorldstate } from './src/official.mjs';
 import {
   RequestStatsStore,
   normalizeStatsApi,
+  normalizeStatsIp,
   statsAuthorized,
 } from './src/request-stats.mjs';
 import { WeaponStoreService } from './src/weapon-store-service.mjs';
@@ -105,12 +106,20 @@ function parseRetryAfter(value) {
 }
 
 function clientIp(request) {
+  const connecting = request.headers['cf-connecting-ip'];
+  if (typeof connecting === 'string') {
+    const normalized = normalizeStatsIp(connecting);
+    if (normalized !== 'unknown') return normalized;
+  }
   const forwarded = request.headers['x-forwarded-for'];
   if (typeof forwarded === 'string') {
     const hops = forwarded.split(',').map((hop) => hop.trim()).filter(Boolean);
-    if (hops.length) return hops.at(-1);
+    for (const hop of hops) {
+      const normalized = normalizeStatsIp(hop);
+      if (normalized !== 'unknown') return normalized;
+    }
   }
-  return request.socket?.remoteAddress || 'unknown';
+  return normalizeStatsIp(request.socket?.remoteAddress);
 }
 
 function takeToken(key, capacity, refillMs) {

@@ -17,7 +17,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 test('request stats dimensions are normalized and bounded', () => {
   assert.equal(normalizeStatsApi('/api/worldstate'), '/api/worldstate');
   assert.equal(normalizeStatsApi('/api/weapon-stores'), '/api/weapon-stores');
-  assert.equal(normalizeStatsApi('/api/health'), '/api/health');
+  assert.equal(normalizeStatsApi('/api/health'), null);
   assert.equal(normalizeStatsApi('/api/scanner-probe'), '/api/*');
   assert.equal(normalizeStatsApi('/api/stats'), null);
   assert.equal(normalizeStatsApi('/assets/styles.css'), null);
