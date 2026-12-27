@@ -378,6 +378,107 @@ test('TauNode104 uses the Fornax Void Cascade label and faction', () => {
   assert.equal(model.fissures.normal[0].enemyKey, 'FC_TAU_SENTIENT');
 });
 
+test('Clan weekly vault weeks and reward tiers are normalized', () => {
+  const raw = fixture();
+  raw.clanWeekly = {
+    weeks: [
+      {
+        week: 672,
+        bonusRegion: 'Deep Space',
+        regionUniqueName: '/Lotus/Language/Locations/DeepSpace',
+        rewards: [
+          { pointsRequired: 2000, reward: 'Kuva', uniqueName: '/Lotus/StoreItems/Types/Items/MiscItems/Kuva', count: 21000, isClaimed: false },
+          { pointsRequired: 500, reward: 'Fieldron', uniqueName: '/Lotus/StoreItems/Types/Items/Research/EnergyComponent', count: 5, isClaimed: true },
+        ],
+      },
+      {
+        week: 671,
+        bonusRegion: 'Mercury',
+        regionUniqueName: '/Lotus/Language/Locations/Mercury',
+        rewards: [
+          { pointsRequired: 1000, reward: 'Distill Points', uniqueName: '/Lotus/StoreItems/Types/Items/MiscItems/DistillPoints', count: 100, isClaimed: false },
+        ],
+      },
+    ],
+  };
+  const model = normalizeWorldstate(raw, NOW);
+  assert.deepEqual(model.clanWeekly.weeks.map((week) => week.week), [671, 672]);
+  assert.equal(model.clanWeekly.updatedAt, '2026-11-23T00:00:00.000Z');
+  assert.equal(model.clanWeekly.expiresAt, '2026-11-30T00:00:00.000Z');
+  assert.equal(model.clanWeekly.weeks[0].bonusRegion, 'Mercury');
+  assert.equal(model.clanWeekly.weeks[0].rewards[0].pointsRequired, 1000);
+  assert.deepEqual(
+    model.clanWeekly.weeks[1].rewards.map((reward) => [reward.pointsRequired, reward.reward, reward.count, reward.isClaimed]),
+    [
+      [500, 'Fieldron', 5, true],
+      [2000, 'Kuva', 21000, false],
+    ],
+  );
+});
+
+test('Clan weekly vault normalization is empty without source weeks', () => {
+  const model = normalizeWorldstate(fixture(), NOW);
+  assert.deepEqual(model.clanWeekly, {
+    weeks: [],
+    updatedAt: '2026-11-23T00:00:00.000Z',
+    expiresAt: '2026-11-30T00:00:00.000Z',
+  });
+});
+
+test('Fusion Bundle rewards normalize to their effective Endo amount', () => {
+  const raw = fixture();
+  raw.clanWeekly = {
+    weeks: [
+      {
+        week: 672,
+        bonusRegion: 'Deep Space',
+        regionUniqueName: '/Lotus/Language/Locations/DeepSpace',
+        rewards: [
+          {
+            pointsRequired: 1500,
+            reward: 'Uncommon Fusion Bundle',
+            uniqueName: '/Lotus/StoreItems/Upgrades/Mods/FusionBundles/UncommonFusionBundle',
+            count: 60,
+            isClaimed: false,
+          },
+          {
+            pointsRequired: 2000,
+            reward: 'Uncommon Fusion Bundle',
+            uniqueName: '',
+            count: 2,
+            isClaimed: false,
+          },
+          {
+            pointsRequired: 500,
+            reward: 'Rare Fusion Bundle',
+            uniqueName: '/Lotus/StoreItems/Upgrades/Mods/FusionBundles/RareFusionBundle',
+            count: 3,
+            isClaimed: false,
+          },
+          {
+            pointsRequired: 1000,
+            reward: 'Common Fusion Bundle',
+            uniqueName: '/Lotus/StoreItems/Upgrades/Mods/FusionBundles/CommonFusionBundle',
+            count: 4,
+            isClaimed: false,
+          },
+        ],
+      },
+    ],
+  };
+
+  const model = normalizeWorldstate(raw, NOW);
+  assert.deepEqual(
+    model.clanWeekly.weeks[0].rewards.map((reward) => [reward.pointsRequired, reward.reward, reward.count]),
+    [
+      [500, 'Endo', 240],
+      [1000, 'Endo', 60],
+      [1500, 'Endo', 3000],
+      [2000, 'Endo', 100],
+    ],
+  );
+});
+
 test('static arbitration schedule fills current and next arbitration', () => {
   const start = Math.floor(NOW.getTime() / 1000) - 1800;
   const schedule = {

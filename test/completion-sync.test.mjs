@@ -141,3 +141,26 @@ test('module-to-todo occurrences use the same refresh ends as the todo page', ()
   assert.equal(nightwave[0].end, model.dailyReset);
   assert.equal(nightwave[1].end, model.weeklyReset);
 });
+
+test('Clan Weekly Initiative completion syncs with the weekly vault module', () => {
+  const storage = memoryStorage();
+  const weekly = model.weeklyReset;
+  const completed = new Map([[`clan-weekly@${weekly}`, weekly]]);
+  saveTodoCompletedTasks(completed, storage);
+  assert.equal(markWorldstateForTodoTask('clan-weekly', model, now, storage), 'clanWeekly');
+  assert.equal(
+    readCompletedModules(storage).clanWeekly,
+    worldstateCompletionToken('clanWeekly', model, now),
+  );
+  assert.deepEqual(todoTaskOccurrencesForModule('clanWeekly', model, now), [
+    { taskId: 'clan-weekly', end: weekly, key: `clan-weekly@${weekly}` },
+  ]);
+
+  const reverseStorage = memoryStorage();
+  saveCompletedModules({ clanWeekly: 'token' }, reverseStorage);
+  assert.equal(markTodoTasksForModule('clanWeekly', model, now, reverseStorage), true);
+  assert.equal(
+    readTodoCompletedTasks(reverseStorage).get(`clan-weekly@${weekly}`),
+    weekly,
+  );
+});

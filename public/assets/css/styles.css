@@ -2885,6 +2885,55 @@ body.layout-editing {
   font-size: 0.78rem;
 }
 
+.clan-weekly-weeks {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.clan-weekly-week {
+  padding: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+
+.clan-weekly-week__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.clan-weekly-week__head h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.clan-weekly-week__region {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.clan-weekly-week__region strong {
+  color: var(--text);
+}
+
+.clan-weekly-week .reward-list {
+  margin: 0.5rem 0 0;
+}
+
+.clan-weekly-updated {
+  margin-top: 0.55rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
 .invasion-card__desc {
   margin-top: 0.25rem;
   color: var(--text-muted);

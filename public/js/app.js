@@ -3,6 +3,7 @@ import { FEATURES, featureByPath } from './features.js';
 import { createI18n, detectLang, loadLocale, normalizeLang } from './i18n.js';
 import { createLocalizer } from './localize.js';
 import { normalizeWorldstate } from './normalize.js';
+import { applyClanWeeklyCache } from './clan-weekly-cache.js';
 import { parseArbitrationCsv } from './arbitration.js';
 import { icon } from './icons.js';
 import { renderHome } from './pages/home.js';
@@ -33,6 +34,13 @@ function normalizeRegion(value) {
 
 function dataKey(lang, region) {
   return `${lang}:${region}`;
+}
+
+function buildWorldstateModel(raw, now, options = {}, region = 'global') {
+  return applyClanWeeklyCache(normalizeWorldstate(raw, now, options), {
+    region,
+    now: now.getTime(),
+  });
 }
 
 const state = {
@@ -477,9 +485,9 @@ function renderRoute(options = {}) {
     const refreshTodoModel = async () => {
       const applyWorldstate = (raw, meta) => {
         if (token !== state.renderToken || state.page !== page) return null;
-        const model = normalizeWorldstate(raw, new Date(), {
+        const model = buildWorldstateModel(raw, new Date(), {
           arbitrationSchedule: state.arbitration,
-        });
+        }, state.region);
         state.data.set(key, { model, meta, fetchedAt: Date.now() });
         return { model, meta };
       };
@@ -671,7 +679,12 @@ function refreshModelsWithArbitration(schedule) {
     const existing = getUsableWorldstateCache(key);
     if (!existing?.model) continue;
     try {
-      const model = normalizeWorldstate(raw, new Date(), { arbitrationSchedule: schedule });
+      const model = buildWorldstateModel(
+        raw,
+        new Date(),
+        { arbitrationSchedule: schedule },
+        existing.meta?.region || state.region,
+      );
       state.data.set(key, { ...existing, model });
     } catch (error) {
       console.warn('Could not apply refreshed arbitration schedule:', error);
@@ -949,9 +962,9 @@ async function refreshLive(manual = false, renderToken = state.renderToken) {
     const applyWorldstate = (result, loading) => {
       if (renderToken !== state.renderToken || lang !== state.lang || region !== state.region) return null;
       state.raw.set(cacheKey, result.raw);
-      const model = normalizeWorldstate(result.raw, new Date(), {
+      const model = buildWorldstateModel(result.raw, new Date(), {
         arbitrationSchedule: state.arbitration,
-      });
+      }, region);
       state.data.set(cacheKey, { model, meta: result.meta, fetchedAt: Date.now() });
       state.page?.update({ model, meta: result.meta, error: null, loading });
       return { model, meta: result.meta };
@@ -976,7 +989,7 @@ async function refreshLive(manual = false, renderToken = state.renderToken) {
       const latestRaw = state.raw.get(cacheKey);
       const latest = getUsableWorldstateCache(cacheKey);
       if (!latestRaw || !latest) return;
-      const refreshed = normalizeWorldstate(latestRaw, new Date(), { arbitrationSchedule });
+      const refreshed = buildWorldstateModel(latestRaw, new Date(), { arbitrationSchedule }, region);
       state.data.set(cacheKey, { ...latest, model: refreshed });
       state.page?.update({ model: refreshed });
     }).catch(() => {});
