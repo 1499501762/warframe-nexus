@@ -15,8 +15,11 @@ import {
   WEAPON_ELEMENT_ICONS,
   WEAPON_NAME_ZH,
   WEAPON_STORES,
+  canonicalWeaponStoreName,
   fetchRemoteWeaponStores,
   formatWeaponStoreBonus,
+  getCachedRemoteWeaponStores,
+  needsWeaponStoreRefresh,
   nextWeaponStoreReset,
 } from '../weapon-stores.js';
 import { computeBountyJobs, HEX_ALLY_AGENTS } from '../bounty-seed.js';
@@ -39,6 +42,14 @@ import {
   markTodoTasksForModule,
   worldstateCompletionToken as completionToken,
 } from '../completion-sync.js';
+import {
+  GREEN_SCREEN_CONFIG_KEY,
+  greenScreenModuleAllowed,
+  isGreenScreenActive,
+  normalizeGreenScreenConfig,
+  setGreenScreenActive,
+  subscribeGreenScreen,
+} from '../green-screen.js';
 
 const LAYOUT_KEY = 'wf-nexus-worldstate-layout';
 const WIDTH_KEY = 'wf-nexus-worldstate-widths';
@@ -46,11 +57,12 @@ const ADAPTIVE_KEY = 'wf-nexus-worldstate-adaptive';
 const HIDDEN_KEY = 'wf-nexus-worldstate-hidden';
 const COMPLETED_KEY = WORLDSTATE_COMPLETED_KEY;
 const LAYOUT_VERSION_KEY = 'wf-nexus-worldstate-layout-version';
-const LAYOUT_VERSION = '13';
+const LAYOUT_VERSION = '14';
+const WEAPON_STORES_MIN_REFRESH_MS = 30_000;
 
 const COMPLETABLE_MODULES = new Set([
   'arbitration', 'sortie', 'archon', 'nightwave', 'circuit',
-  'archimedeaDeep', 'archimedeaTemporal', 'steelPathShop', 'steelPathIncursions', 'darvo',
+  'archimedeaDeep', 'archimedeaTemporal', 'steelPathShop', 'steelPathIncursions', 'darvo', 'clanWeekly',
 ]);
 
 const MODULE_DEFS = [
@@ -67,6 +79,7 @@ const MODULE_DEFS = [
   { key: 'alerts', labelKey: 'section.alerts', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'sortie', labelKey: 'section.sortie', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'archon', labelKey: 'section.archon', span: 'flex', preferred: 4, min: 4, max: 8 },
+  { key: 'clanWeekly', labelKey: 'section.clanWeekly', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'arbitration', labelKey: 'section.arbitration', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'invasions', labelKey: 'section.invasions', span: 'flex', preferred: 4, min: 4, max: 8 },
   { key: 'nightwave', labelKey: 'section.nightwave', span: 'flex', preferred: 4, min: 4, max: 8 },
@@ -134,6 +147,18 @@ const PREVIOUS_DEFAULT_LAYOUT_V12 = [
   'sortie', 'archon', 'nightwave', 'circuit',
   'steelPathIncursions', 'archimedeaDeep', 'archimedeaTemporal',
   'steelPathShop', 'darvo', 'sentientAnomaly',
+];
+
+const PREVIOUS_DEFAULT_LAYOUT_V13 = [
+  'cycles', 'events',
+  'alerts', 'invasions', 'voidTrader', 'arbitration',
+  'bountyCetus', 'bountySolaris', 'bountyEntrati',
+  'bountyZariman', 'bountyCavia', 'bountyHex',
+  'bountyFornax',
+  'fissuresNormal', 'fissuresSteel', 'fissuresStorm',
+  'sortie', 'archon', 'nightwave', 'circuit',
+  'steelPathIncursions', 'archimedeaDeep', 'archimedeaTemporal',
+  'steelPathShop', 'tenetWeapons', 'codaWeapons', 'darvo', 'sentientAnomaly',
 ];
 
 const LEGACY_DEFAULT_LAYOUT = [
@@ -208,7 +233,7 @@ const DEFAULT_LAYOUT = [
   'bountyZariman', 'bountyCavia', 'bountyHex',
   'bountyFornax',
   'fissuresNormal', 'fissuresSteel', 'fissuresStorm',
-  'sortie', 'archon', 'nightwave', 'circuit',
+  'sortie', 'archon', 'clanWeekly', 'nightwave', 'circuit',
   'steelPathIncursions', 'archimedeaDeep', 'archimedeaTemporal',
   'steelPathShop', 'tenetWeapons', 'codaWeapons', 'darvo', 'sentientAnomaly',
 ];
@@ -245,6 +270,7 @@ function loadLayoutOrder() {
     });
     const version = localStorage.getItem(LAYOUT_VERSION_KEY);
     const knownDefaults = [
+      PREVIOUS_DEFAULT_LAYOUT_V13,
       PREVIOUS_DEFAULT_LAYOUT_V12,
       PREVIOUS_DEFAULT_LAYOUT_V11,
       PREVIOUS_DEFAULT_LAYOUT_V10,
@@ -330,6 +356,26 @@ function loadAdaptiveLayout() {
 function saveAdaptiveLayout(enabled) {
   try {
     localStorage.setItem(ADAPTIVE_KEY, enabled ? 'on' : 'off');
+  } catch {
+    // Storage may be unavailable (private mode / file:// restrictions).
+  }
+}
+
+function loadGreenScreenConfig() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(GREEN_SCREEN_CONFIG_KEY) || 'null');
+    return normalizeGreenScreenConfig(parsed, [...MODULE_BY_KEY.keys()]);
+  } catch {
+    return normalizeGreenScreenConfig(null, [...MODULE_BY_KEY.keys()]);
+  }
+}
+
+function saveGreenScreenConfig(config) {
+  try {
+    localStorage.setItem(
+      GREEN_SCREEN_CONFIG_KEY,
+      JSON.stringify(normalizeGreenScreenConfig(config, [...MODULE_BY_KEY.keys()])),
+    );
   } catch {
     // Storage may be unavailable (private mode / file:// restrictions).
   }
@@ -771,9 +817,10 @@ function renderWeaponStore(storeKey, i18n, loc, remoteStores = null) {
   const rows = offers.map((offer) => {
     const element = loc.element(offer.element);
     const icon = new URL(`${iconBase}${WEAPON_ELEMENT_ICONS[offer.element]}`, document.baseURI).href;
-    const zhName = offer.zh || WEAPON_NAME_ZH[offer.en] || offer.en;
+    const enName = canonicalWeaponStoreName(offer.en);
+    const zhName = offer.zh || WEAPON_NAME_ZH[enName] || loc.item('', offer.en) || enName;
     return el('li', { class: 'weapon-store-item' },
-      el('span', { class: 'weapon-store-item__name', text: loc.isZh ? zhName : offer.en }),
+      el('span', { class: 'weapon-store-item__name', text: loc.isZh ? zhName : enName }),
       el('span', { class: 'weapon-store-item__bonus' },
         el('span', { class: 'weapon-store-item__element' },
           el('img', {
@@ -1422,6 +1469,59 @@ function renderArchimedea(model, i18n, loc, kind) {
   return sectionNode;
 }
 
+function renderClanWeekly(model, i18n, loc) {
+  const weeks = Array.isArray(model.clanWeekly?.weeks) ? model.clanWeekly.weeks : [];
+  const titleBadge = badge(i18n.t('clanWeekly.weekly'), 'blue');
+  if (!weeks.length) {
+    return section('clanWeekly', i18n, 'section.clanWeekly',
+      emptyState(i18n.t('clanWeekly.empty')), { titleBadge });
+  }
+  const content = el('div', { class: 'clan-weekly-weeks' }, weeks.map((week, index) => {
+    const weekNumber = week.week == null
+      ? ''
+      : i18n.t('clanWeekly.weekNumber', { week: i18n.formatNumber(week.week) });
+    const title = index === 0
+      ? i18n.t('clanWeekly.currentWeek')
+      : index === 1
+        ? i18n.t('clanWeekly.nextWeek')
+        : weekNumber;
+    const rewards = (week.rewards || []).map((reward) => {
+      const points = reward.pointsRequired == null
+        ? '—'
+        : i18n.formatNumber(reward.pointsRequired);
+      const count = reward.count == null ? '—' : i18n.formatNumber(reward.count);
+      return el('li', {
+        text: i18n.t('clanWeekly.reward', {
+          points,
+          count,
+          item: loc.item(reward.reward, reward.uniqueName),
+        }),
+      });
+    });
+    return el('article', { class: 'clan-weekly-week' },
+      el('div', { class: 'clan-weekly-week__head' },
+        el('h3', { text: title }),
+        weekNumber ? badge(weekNumber, 'muted') : null,
+      ),
+      el('div', { class: 'clan-weekly-week__region' },
+        el('span', { class: 'label', text: i18n.t('clanWeekly.bonusRegion') }),
+        el('strong', { text: loc.item(week.bonusRegion, week.regionUniqueName) }),
+      ),
+      rewards.length ? el('ul', { class: 'reward-list' }, rewards) : null,
+    );
+  }));
+  const sectionNode = section('clanWeekly', i18n, 'section.clanWeekly', content, { titleBadge });
+  if (Number.isFinite(Date.parse(model.clanWeekly?.updatedAt))) {
+    sectionNode.append(el('div', {
+      class: 'clan-weekly-updated',
+      text: i18n.t('clanWeekly.updatedAt', {
+        time: i18n.formatDateTime(model.clanWeekly.updatedAt),
+      }),
+    }));
+  }
+  return sectionNode;
+}
+
 const FISSURE_FILTER_STATE = new Map();
 const FISSURE_TIER_ORDER = ['Lith', 'Meso', 'Neo', 'Axi', 'Requiem', 'Omnia'];
 
@@ -1554,9 +1654,10 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let currentMeta = meta;
   let currentError = error;
   let loading = false;
-  let remoteWeaponStores = null;
+  let remoteWeaponStores = getCachedRemoteWeaponStores();
   let weaponStoresAlive = true;
   let weaponStoresLoading = false;
+  let weaponStoresLoadedAt = 0;
   let layoutOrder = loadLayoutOrder();
   let currentModules = null;
   let currentWarning = null;
@@ -1566,6 +1667,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let adaptiveLayout = loadAdaptiveLayout();
   let hiddenModules = loadHiddenModules();
   let completedModules = loadCompletedModules();
+  let greenScreenConfig = loadGreenScreenConfig();
+  let greenScreenDialog = null;
   let completedTimer = 0;
   let editorOpen = false;
   let dragKey = null;
@@ -1591,6 +1694,21 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     type: 'button',
     attrs: { 'aria-expanded': 'false', 'aria-controls': 'layout-editor' },
   }, icon('layout', 'icon'), layoutLabel);
+  const greenScreenButton = el('button', {
+    class: 'button button--ghost',
+    type: 'button',
+    text: i18n.t('greenScreen.enter'),
+  });
+  const greenScreenOptionsButton = el('button', {
+    class: 'button button--ghost',
+    type: 'button',
+    text: i18n.t('greenScreen.options'),
+    attrs: {
+      'aria-haspopup': 'dialog',
+      'aria-controls': 'green-screen-dialog',
+      'aria-expanded': 'false',
+    },
+  });
 
   const statusHost = el('div', { class: 'live-status', attrs: { role: 'status', 'aria-live': 'polite' } });
   const serverStartHint = el('span', {
@@ -1713,7 +1831,12 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         regionSwitch,
       ),
       el('div', { class: 'page-heading__actions' },
-        el('div', { class: 'live-heading-actions' }, refreshButton, layoutButton),
+        el('div', { class: 'live-heading-actions' },
+          refreshButton,
+          layoutButton,
+          greenScreenButton,
+          greenScreenOptionsButton,
+        ),
         serverStartHint,
       ),
     ),
@@ -1728,7 +1851,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     layoutButton.setAttribute('aria-expanded', String(editorOpen));
     if (!editorOpen) {
       endDrag(true);
-      layoutButton.focus({ preventScroll: true });
+      if (!isGreenScreenActive()) layoutButton.focus({ preventScroll: true });
     }
     syncModuleEditing();
   }
@@ -1742,6 +1865,137 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   showCompletedButton.addEventListener('click', showCompletedModules);
   showAllButton.addEventListener('click', showAllModules);
   closeLayoutButton.addEventListener('click', () => setEditorOpen(false));
+
+  function renderGreenScreenOptions() {
+    const config = greenScreenConfig;
+    const defaultAll = !config.onlySelected && config.modules.length === 0;
+    const selected = new Set(config.modules);
+    const moduleInputs = new Map();
+    const moduleRows = layoutOrder.map((key) => {
+      const module = MODULE_BY_KEY.get(key);
+      if (!module) return null;
+      const checked = config.modules.length ? selected.has(key) : defaultAll;
+      const input = el('input', {
+        type: 'checkbox',
+        value: key,
+        checked,
+        dataset: { greenModule: key },
+      });
+      moduleInputs.set(key, input);
+      return el('label', { class: 'green-module-option' },
+        input,
+        el('span', { text: i18n.t(module.labelKey) }),
+      );
+    }).filter(Boolean);
+    const onlySelectedInput = el('input', {
+      type: 'checkbox',
+      checked: config.onlySelected,
+    });
+    onlySelectedInput.addEventListener('change', () => {
+      if (!onlySelectedInput.checked) return;
+      if ([...moduleInputs.values()].every((input) => !input.checked)) {
+        for (const input of moduleInputs.values()) input.checked = true;
+      }
+    });
+    const closeButton = el('button', {
+      type: 'button',
+      class: 'color-dialog__close',
+      attrs: { 'aria-label': i18n.t('greenScreen.close') },
+    }, icon('close', 'icon'));
+    closeButton.addEventListener('click', () => greenScreenDialog.close());
+    const cancelButton = el('button', {
+      type: 'button',
+      class: 'button button--ghost',
+      text: i18n.t('greenScreen.cancel'),
+    });
+    cancelButton.addEventListener('click', () => greenScreenDialog.close());
+    const saveButton = el('button', {
+      type: 'button',
+      class: 'button button--primary',
+      text: i18n.t('greenScreen.save'),
+    });
+    saveButton.addEventListener('click', () => {
+      const modules = [...moduleInputs.entries()]
+        .filter(([, input]) => input.checked)
+        .map(([key]) => key);
+      greenScreenConfig = normalizeGreenScreenConfig({
+        onlySelected: onlySelectedInput.checked,
+        modules,
+      }, [...MODULE_BY_KEY.keys()]);
+      saveGreenScreenConfig(greenScreenConfig);
+      greenScreenDialog.close();
+      if (isGreenScreenActive()) applyLayout();
+    });
+    greenScreenDialog.replaceChildren(
+      el('div', { class: 'color-dialog__layout' },
+        el('div', { class: 'color-dialog__head' },
+          el('div', { class: 'color-dialog__heading' },
+            el('div', { class: 'color-dialog__title' },
+              el('h2', {
+                id: 'green-screen-dialog-title',
+                text: i18n.t('greenScreen.settingsTitle'),
+              }),
+            ),
+            el('p', {
+              class: 'color-dialog__description',
+              id: 'green-screen-dialog-description',
+              text: i18n.t('greenScreen.settingsDescription'),
+            }),
+          ),
+          closeButton,
+        ),
+        el('div', { class: 'color-dialog__body' },
+          el('label', { class: 'green-screen-only' },
+            onlySelectedInput,
+            el('span', { text: i18n.t('greenScreen.onlySelected') }),
+          ),
+          el('p', { class: 'green-screen-note', text: i18n.t('greenScreen.hiddenNote') }),
+          el('fieldset', { class: 'green-module-fieldset' },
+            el('legend', { text: i18n.t('greenScreen.modules') }),
+            el('div', { class: 'green-module-grid' }, ...moduleRows),
+          ),
+        ),
+        el('div', { class: 'color-dialog__footer' },
+          cancelButton,
+          saveButton,
+        ),
+      ),
+    );
+  }
+
+  function openGreenScreenOptions() {
+    if (!greenScreenDialog) {
+      greenScreenDialog = el('dialog', {
+        id: 'green-screen-dialog',
+        class: 'color-dialog green-dialog',
+        attrs: {
+          'aria-labelledby': 'green-screen-dialog-title',
+          'aria-describedby': 'green-screen-dialog-description',
+        },
+      });
+      greenScreenDialog.addEventListener('close', () => {
+        greenScreenOptionsButton.setAttribute('aria-expanded', 'false');
+      });
+      greenScreenDialog.addEventListener('click', (event) => {
+        if (event.target === greenScreenDialog) greenScreenDialog.close();
+      });
+      document.body.append(greenScreenDialog);
+    }
+    if (greenScreenDialog.open) return;
+    renderGreenScreenOptions();
+    greenScreenDialog.showModal();
+    greenScreenOptionsButton.setAttribute('aria-expanded', 'true');
+    greenScreenDialog.querySelector('.green-screen-only input')?.focus({ preventScroll: true });
+  }
+
+  greenScreenButton.addEventListener('click', () => {
+    if (isGreenScreenActive()) {
+      setGreenScreenActive(false);
+      return;
+    }
+    setGreenScreenActive(true);
+  });
+  greenScreenOptionsButton.addEventListener('click', openGreenScreenOptions);
 
   function onDocumentDragOver(event) {
     if (!dragKey) return;
@@ -2533,10 +2787,12 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (!currentModules) return;
     body.replaceChildren();
     if (currentWarning) body.append(currentWarning);
+    const greenScreen = isGreenScreenActive();
     for (const key of layoutOrder) {
       const node = currentModules[key];
       const module = MODULE_BY_KEY.get(key);
       if (!node || !module || isModuleHidden(key) || isModuleAutoHidden(key)) continue;
+      if (!greenScreenModuleAllowed(key, greenScreen, greenScreenConfig)) continue;
       node.classList.add('module', `module--${module.span}`);
       node.dataset.moduleKey = key;
       node.style.viewTransitionName = `module-${key}`;
@@ -2663,6 +2919,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
         titleKey: 'section.archon',
         emptyKey: 'archon.empty',
       }),
+      clanWeekly: renderClanWeekly(currentModel, i18n, loc),
       circuit: renderCircuit(currentModel, i18n, loc),
       steelPathShop: renderSteelPathShop(currentModel, i18n, loc),
       steelPathIncursions: renderSteelPathIncursions(currentModel, i18n, loc),
@@ -2708,14 +2965,16 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if ('loading' in next) setLoading(next.loading);
     renderStatus();
     renderBody({ preserveScroll: true });
-    refreshWeaponStores();
+    if (needsWeaponStoreRefresh(remoteWeaponStores)) refreshWeaponStores();
   }
 
   function refreshWeaponStores() {
     if (weaponStoresLoading) return;
+    if (Date.now() - weaponStoresLoadedAt < WEAPON_STORES_MIN_REFRESH_MS) return;
     weaponStoresLoading = true;
     fetchRemoteWeaponStores().then((payload) => {
       if (!weaponStoresAlive || !payload?.data) return;
+      weaponStoresLoadedAt = Date.now();
       const next = payload.data;
       if (JSON.stringify(next) === JSON.stringify(remoteWeaponStores)) return;
       remoteWeaponStores = next;
@@ -2741,6 +3000,15 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if (currentModules) applyLayout();
     renderLayoutEditor();
   };
+  const unsubscribeGreenScreen = subscribeGreenScreen((active) => {
+    if (active) {
+      if (editorOpen) setEditorOpen(false);
+      if (greenScreenDialog?.open) greenScreenDialog.close();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    }
+    if (currentModules) applyLayout();
+    renderLayoutEditor();
+  });
   window.addEventListener('resize', onResize, { passive: true });
   window.addEventListener('storage', onCompletionStorageChange);
   if (document.fonts?.ready) {
@@ -2751,16 +3019,21 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   renderLayoutEditor();
   renderStatus();
   renderBody();
-  refreshWeaponStores();
+  if (needsWeaponStoreRefresh(remoteWeaponStores)) refreshWeaponStores();
   completedTimer = window.setInterval(restoreCompletedModules, 60_000);
   return {
     node: page,
     update,
     setLoading,
+    refreshDerived() {
+      if (!currentModel) return;
+      renderBody({ preserveScroll: true });
+    },
     _cleanup() {
       weaponStoresAlive = false;
       endDrag(false);
       document.removeEventListener('dragover', onDocumentDragOver);
+      unsubscribeGreenScreen();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('storage', onCompletionStorageChange);
       if (masonryFrame) cancelAnimationFrame(masonryFrame);
@@ -2769,6 +3042,8 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
       completedTimer = 0;
       document.documentElement.classList.remove('layout-editing');
       body.classList.remove('layout-editing');
+      greenScreenDialog?.remove();
+      greenScreenDialog = null;
       document.querySelectorAll('dialog.circuit-dialog').forEach((dialog) => dialog.close());
     },
   };

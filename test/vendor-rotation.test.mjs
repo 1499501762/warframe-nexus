@@ -73,6 +73,34 @@ test('Coda batch flips at the four-day epoch boundary', () => {
   assert.equal(codaBatchAt(Date.UTC(2026, 11, 26)), 'A');
 });
 
+test('vendor rotation normalizes internal Coda identifiers to storefront names', async () => {
+  const rotation = [
+    ['1999InfSporePistolWeapon', 'Dual Coda Torxica'],
+    ['CodaSporothrix', 'Coda Sporothrix'],
+    ['InfLichHammerWeapon', 'Coda Motovore'],
+    ['CodaHema', 'Coda Hema'],
+    ['CodaPox', 'Coda Pox'],
+    ['CodaMire', 'Coda Mire'],
+    ['CodaCatabolyst', 'Coda Catabolyst'],
+  ];
+  const rawCoda = codaPayload({
+    expires_at_ms: Date.UTC(2026, 11, 30),
+    item_count: rotation.length,
+    items: rotation.map(([display_name], index) => ({
+      display_name,
+      element: 'Heat',
+      percent: 25 + index,
+      percent_1dp: 25 + index,
+    })),
+  });
+  const data = await fetchVendorWeaponStores({
+    fetchImpl: respondWith(tenetPayload(), rawCoda).fetchImpl,
+    now: Date.UTC(2026, 11, 26, 5, 30),
+  });
+  assert.deepEqual(data.coda.offers.map((offer) => offer.en), rotation.map(([, name]) => name));
+  assert.equal(data.coda.batch, 'A');
+});
+
 test('vendor rotation rejects unknown elements and invalid percentages', async () => {
   const badTenet = tenetPayload({
     items: [{ display_name: 'Tenet Ferrox', element: 'Glitter', percent_1dp: 31 }],

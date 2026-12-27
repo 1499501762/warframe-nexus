@@ -2,6 +2,7 @@ import {
   WEAPON_ELEMENT_ICONS,
   WEAPON_STORES,
   WEAPON_STORE_ROTATION_MS,
+  canonicalWeaponStoreName,
   nextWeaponStoreReset,
 } from '../public/js/weapon-stores.js';
 
@@ -26,7 +27,7 @@ function normalizeOffers(items, scope) {
   }
   const names = new Set();
   return items.map((item) => {
-    const en = String(item?.display_name || '').trim();
+    const en = canonicalWeaponStoreName(item?.display_name);
     const element = String(item?.element || '').trim();
     const bonus = Number(item?.percent_1dp ?? item?.percent);
     if (!en || names.has(en)) {

@@ -28,7 +28,7 @@ English | [中文](README.zh.md)
 
 - **Minimal home page**: centered title, social links, and square tool cards linking to every available page.
 - **To-do list**: daily, weekly, and limited tasks with reset countdowns, including Catulast's weekly shop and other limited vendors; completed and hidden items persist locally, new task cycles restore automatically, and hidden items can be reviewed and restored. Completing a task also temporarily completes its matching Worldstate module, and completing a module marks its matching tasks done; modules mapped to multiple tasks are hidden only once all of them are complete.
-- **Worldstate**: world cycle timers, daily and weekly reset countdowns, Darvo's Deal, Void Trader, Nightwave, arbitration, alerts, invasions, current events, Sortie, Archon Hunt, The Circuit (normal Warframes and Steel Path Incarnon weapons), the Steel Path weekly shop and daily incursions, Deep and Temporal Archimedea, Sentient Anomalies, and three fissure modules. Seven bounty modules cover Cetus, Fortuna, the Necralisk, Zariman, Sanctum Anatomica, Höllvania, and Fornax with localized objectives, enemy factions, mission types, allies, and refresh countdowns. Event cards show the event name, remaining time, and progress bar. Tenet Weapons and Coda Weapons modules show the current Ergo Glast and Eleanor offers with colored element icons, localized weapon and element names, valence percentages, and locally calculated four-day refresh countdowns. When the API is reachable, `/api/weapon-stores` prefers the project's public vendor-rotation dataset. If a rotation expiry has passed, the server tries again after one minute, then every 90 seconds up to three more times, before falling back to the Warframe Wiki source (a failed preferred-source request falls back immediately). The module is explicitly labeled as expired while its rotation data is expired and refresh attempts are still running, and remains labeled if the fallback cannot confirm newer data; the label clears once a valid refreshed rotation is received. The bundled snapshot is the final fallback.
+- **Worldstate**: world cycle timers, daily and weekly reset countdowns, Darvo's Deal, Void Trader, Nightwave, arbitration, alerts, invasions, current events, Sortie, Archon Hunt, Weekly Clan Rewards (this and next week's bonus region and reward tiers, cached until the next weekly reset with an update time), The Circuit (normal Warframes and Steel Path Incarnon weapons), the Steel Path weekly shop and daily incursions, Deep and Temporal Archimedea, Sentient Anomalies, and three fissure modules. Seven bounty modules cover Cetus, Fortuna, the Necralisk, Zariman, Sanctum Anatomica, Höllvania, and Fornax with localized objectives, enemy factions, mission types, allies, and refresh countdowns. Event cards show the event name, remaining time, and progress bar. Tenet Weapons and Coda Weapons modules show the current Ergo Glast and Eleanor offers with colored element icons, localized weapon and element names, valence percentages, and locally calculated four-day refresh countdowns. When the API is reachable, `/api/weapon-stores` prefers the project's public vendor-rotation dataset. If a rotation expiry has passed, the server tries again after one minute, then every 90 seconds up to three more times, before falling back to the Warframe Wiki source (a failed preferred-source request falls back immediately). The module is explicitly labeled as expired while its rotation data is expired and refresh attempts are still running, and remains labeled if the fallback cannot confirm newer data; the label clears once a valid refreshed rotation is received. A valid response is cached in the browser until the earliest advertised rotation reset, so reloads, route changes, and worldstate polling reuse unchanged store data instead of requesting it again; expired or invalid responses are not cached. The bundled snapshot is the final fallback.
 - **Global and China servers**: a capsule switch beside the Worldstate title loads the international feed or the China Tencent feed; the choice is saved locally.
 - **Arbitration schedule**: current and next arbitration, a local-time grouped schedule, 1/3/7/30/90-day views, mission-type and enemy-faction filters, and inline type/faction badges.
 - **Riven calculator**: normal and spliced stat ranges by weapon type, Riven Mod rank, and stat count, with the fixed 1.20x disposition; the analysis follows the actual selected positive and negative stats. Upload or paste a Riven screenshot for local Tesseract OCR, then edit the detected weapon, attributes, and values before analysis. OCR needs an HTTP-served page because Tesseract uses Worker/WASM assets; use `npm start` or the deployed site. The analysis mode also shows the matching stat tables below, while the separate **Query attribute values** view can inspect any rank and attribute setup without changing the analysis. The **Riven trade data** view reads DE's weekly Riven market dataset and provides search, weapon-type, companion-weapon grouping, reroll-state, sorting, sample heat, and average/median/min/max platinum prices. With no search or filter active it requests a server-presorted top-100 page by preset id; when search, weapon type, or reroll state is used it loads the complete dataset once, sorts locally, and reuses that copy for later changes. If the API is unavailable, the client falls back to the official weekly file.
@@ -54,7 +54,7 @@ English | [中文](README.zh.md)
 
 Open <https://zjm960929.github.io/warframe-nexus/>.
 
-The hosted site can use a permitted Render API for live official data. When that API is unavailable, it falls back to the latest static snapshot generated during the Pages build.
+The hosted site can use a permitted Render API for live official data. The first live or to-do load renders the latest static snapshot if it is no more than five minutes old, then refreshes from the live API in the background. Live API requests use an 8-second timeout while static data requests keep the 25-second timeout. If the API is unavailable, the age-checked static snapshot remains on screen; an expired snapshot is discarded and the page shows its loading or unavailable state instead.
 
 ### Windows desktop app
 
@@ -79,6 +79,19 @@ Useful environment variables:
 | `NODE_USE_ENV_PROXY` | empty | Set to `1` to let Node use the proxy variables |
 | `WF_FRESH_MIN_INTERVAL_MS` | `5000` | Minimum interval for manual `fresh=1` refreshes |
 | `WF_ALLOWED_ORIGINS` | Pages, Render, and local origin | Comma-separated CORS allowlist |
+| `WF_NEXUS_STATS_TOKEN` | empty | Bearer token for `/api/stats`; the statistics endpoint is disabled when empty |
+| `WF_NEXUS_STATS_FILE` | `.data/request-stats.json` | Request-statistics snapshot path; set to `off` to disable persistence |
+| `WF_NEXUS_STATS_RETENTION_DAYS` | `30` | Number of UTC days of aggregated request statistics to retain |
+| `WF_NEXUS_STATS_FLUSH_MS` | `5000` | Debounce interval before writing the statistics snapshot |
+
+The server aggregates requests by source IP address, request target, and page/app version per UTC day. For API requests, the version comes from the `v` query parameter; static data-file `v` values are content hashes and are not treated as app versions. Query `GET /api/stats` with `Authorization: Bearer <WF_NEXUS_STATS_TOKEN>` to receive JSON summaries (`byDate`, `byApi`, `byVersion`, `byIp`) and per-combination `count`/`lastSeenAt` values. `apiRequests` and `byApi` cover only `/api/*`; `byResource` also buckets static app traffic (`web:*`) and Render internal health checks (`system:health`) so the total can be compared with Render's request graph. Optional query filters are `date=YYYY-MM-DD`, `api=/api/worldstate` (also accepts a resource bucket such as `api=web:js`), `version=1.3.5`, `ip=...`, and `limit=1..5000`. Statistics requests themselves are not counted. Clients that do not send a version are recorded as `unknown`. The snapshot lives on the server filesystem and Render's default filesystem is temporary, so redeploys can reset it.
+
+Example:
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:WF_NEXUS_STATS_TOKEN" }
+Invoke-RestMethod -Uri 'http://127.0.0.1:4173/api/stats?date=2026-12-27' -Headers $headers
+```
 
 Example with a local proxy:
 
@@ -106,6 +119,7 @@ The repository includes [`render.yaml`](render.yaml) for a Render Web Service th
    - Health check path: `/api/health`
    - Environment variable: `HOST=0.0.0.0`
    - Environment variable: `NODE_VERSION=22`
+   - Environment variable: `WF_NEXUS_STATS_TOKEN=<choose a long random secret>` (required to read `/api/stats`)
 3. Deploy and test `/api/health` and `/api/worldstate?lang=zh`.
 
 Render's free Web Service sleeps after about 15 minutes of inactivity and may take about a minute to start again. The paid always-on compute plan is `0.5c-512mb` (formerly called `starter`), approximately $7/month. The optional Blueprint in `render.yaml` uses the Singapore region and that plan ID.
@@ -146,7 +160,9 @@ Daily development and testing use the web version: run `npm test`, `npm run buil
 
 The Electron build loads the bundled `docs/` site from a local `wfnexus://app/` protocol. Static databases — localization terms, drop tables, glyphs and images, KIM dialogue data, palette data, Steel Path incursions, arbitration schedules, static worldstate snapshots, and local OCR assets — are inside the app package. Renderer HTTP(S) requests are blocked. External `http`, `https`, and `mailto` links are handed to the system default browser or mail client with `shell.openExternal`.
 
-Worldstate data is requested by the Electron main process from Render first. If Render fails, times out, or returns malformed data, the main process requests the official DE or Tencent feed directly and parses it locally. If both sources fail, the UI continues with the bundled static snapshot. Riven trade presorted pages are requested by the main process from Render using their preset ids. If Render is unavailable, the renderer falls back to the complete official weekly Riven file fetched by the main process over IPC and sorts locally; the file is not bundled.
+Worldstate data is requested by the Electron main process from Render first. If Render fails, times out, or returns malformed data, the main process requests the official DE or Tencent feed directly and parses it locally. If both sources fail, the UI continues with the bundled static snapshot only while it is within the five-minute freshness window; otherwise it shows a loading or unavailable state. The Render attempt uses an 8-second default timeout, configurable with `WF_NEXUS_DESKTOP_RENDER_TIMEOUT_MS`. The renderer can display a fresh bundled snapshot while that live request is still in flight.
+
+Tenet/Coda weapon-store data is also requested from Render first. If that request fails, times out, or returns malformed data, the main process falls back to the local vendor-rotation/Warframe Wiki resolver used by the server, and finally to the bundled snapshot. Riven trade presorted pages are requested by the main process from Render using their preset ids. If Render is unavailable, the renderer falls back to the complete official weekly Riven file fetched by the main process over IPC and sorts locally; the file is not bundled.
 
 Packaged builds use `electron-updater` with the GitHub Releases provider. The app checks for updates after a short startup delay and every six hours, downloads an available update in the background, and shows a native restart prompt once it is downloaded. Choosing Later installs the downloaded update when the app quits. If an available update fails to download, a separate prompt suggests joining QQ group `1140291527` and offers a one-click copy button for the group number. Update checks are silent when offline or when no update exists.
 
@@ -185,7 +201,7 @@ api.warframe.com/cdn/worldState.php
 - GitHub Pages is static, so it reads `docs/data/worldstate.json` unless an external API is configured.
 - The arbitration timetable is a bundled hourly CSV plus generated display metadata; it is not a third-party API.
 - The `/api/worldstate` endpoint uses a configurable CORS allowlist. `fresh=1` is rate-limited, shares the in-flight request, and enters a failure cooldown when the upstream is unavailable.
-- The Tenet/Coda weapon modules use `/api/weapon-stores`. The server prefers the public vendor-rotation dataset, applies the expiry retry schedule, and falls back to the Warframe Wiki's `Tenet_Weapons` and `Coda_Weapons` pages; unresolved stale data is labeled expired.
+- The Tenet/Coda weapon modules use `/api/weapon-stores`. The server prefers the public vendor-rotation dataset, applies the expiry retry schedule, and falls back to the Warframe Wiki's `Tenet_Weapons` and `Coda_Weapons` pages; unresolved stale data is labeled expired. The client keeps a valid response in local storage until the earliest rotation time and only requests the endpoint again when no valid cached data is available.
 - Riven trade data uses `/api/riven-trade`. The server caches the parsed weekly file for six hours, precomputes every sort preset, and returns at most 100 rows for `preset=<id>&lang=<zh|en>&offset=<n>`. The client requests those preset pages while no search or filter is active; a search or type/reroll filter switches to one complete `full=1` fetch that is sorted locally and reused. The Electron main process requests the same preset pages from Render and falls back to the official file through IPC.
 - `region=global` reads the DE feed; `region=cn` reads the Tencent feed. Pages builds both `worldstate.json` and `worldstate-cn.json` when the upstreams are reachable.
 
@@ -194,8 +210,8 @@ api.warframe.com/cdn/worldState.php
 - **Official data only**: the worldstate comes from Digital Extremes' public feed. No third-party worldstate API is used.
 - **No account access**: the project does not ask for a Warframe account, password, token, or game installation.
 - **Cloud egress may be blocked**: GitHub-hosted runners and some cloud providers receive HTTP 403 from the official endpoint. A deployment must test `/api/worldstate` before it is used by Pages.
-- **Render free tier sleeps**: the first request after inactivity can be slow; the frontend falls back to a static snapshot and shows a “server is starting” hint next to Refresh data.
-- **Static snapshots age**: the self-contained file and Pages fallback are build-time snapshots, not live data.
+- **Render free tier sleeps**: the first request after inactivity can be slow; the first render shows a fresh static snapshot, and if the 8-second live API request fails the snapshot remains with a “server is starting” hint next to Refresh data.
+- **Static snapshots age**: the self-contained file and Pages fallback are build-time snapshots, not live data. Snapshots older than five minutes are discarded instead of being displayed as current worldstate.
 - **Arbitration data is static**: the hourly rotation table is bundled and can become outdated if the schedule changes.
 - **Steel Path incursions are bundled static data**: the six daily missions come from a generated local schedule, not a third-party API.
 - **No warranty**: this is an unofficial fan project and is not affiliated with Digital Extremes.
@@ -212,14 +228,14 @@ Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 
 ## Privacy
 
-Warframe Nexus does not require an account and does not include analytics, advertising, or telemetry.
+Warframe Nexus does not require an account and does not include advertising. The hosted Render API records basic request statistics so the operator can monitor service load: source IP address, requested API path or static resource category, page/app version supplied with the request, timestamp, and count. It does not record request bodies, search text, or Warframe account data. These records are available only with the separately configured administrator bearer token, are kept on the server for up to 30 days by default (configurable), and may be reset when the service is redeployed because Render's default filesystem is temporary. Clients that do not send a version are counted as `unknown`. The data is used for operational monitoring and troubleshooting, not advertising.
 
 Depending on the version used, the application contacts these public services to provide functionality:
 
 - Render API for worldstate data and presorted Riven trade pages, with direct fallback to the official Digital Extremes/Tencent worldstate feeds and the official weekly Riven file
 - GitHub Releases for automatic update checks
 
-The local OCR implementation runs on the user's computer and does not upload screenshots. External links are opened in the system browser or mail client only after the user clicks them. No personal information is intentionally collected by the project. As with any internet request, third-party service providers may receive standard request metadata such as IP addresses.
+The local OCR implementation runs on the user's computer and does not upload screenshots. External links are opened in the system browser or mail client only after the user clicks them. No Warframe account information or screenshots are intentionally collected. As with any internet request, third-party service providers may receive standard request metadata such as IP addresses.
 
 The web version stores language, theme, layout, to-do state, and data caches locally in the browser. The desktop version stores its preferences and caches in the Electron user-data directory.
 
@@ -232,6 +248,7 @@ warframe-nexus/
   server.mjs                 Static server + worldstate/weapon-store proxy
   render.yaml                Render Web Service blueprint
   src/official.mjs           Official fetch, parse, and request guard
+  src/weekly-vault.mjs       Public WeeklyVaultBonusRewards parser
   src/vendor-rotation.mjs    Preferred vendor-rotation dataset fetch and validation
   src/wiki-weapon-stores.mjs Fallback Warframe Wiki weapon-store source
   src/weapon-store-service.mjs  Weapon-store expiry retries, fallback, and stale state
@@ -244,6 +261,7 @@ warframe-nexus/
     js/
       app.js                 Startup, routing, theme, language, refresh
       normalize.js           Pure worldstate normalization
+      clan-weekly-cache.js   Weekly Clan Rewards cache and update metadata
       localize.js            Official term localization
       i18n.js                UI copy and date/countdown formatting
       riven-weapons.js       Official Riven weapon index
@@ -284,7 +302,7 @@ Then serve `docs/` through a static server and verify the main routes.
 
 ## Release
 
-The current release is **v1.3.3**.
+The current release is **v1.3.5**.
 
 1. Run `npm test`.
 2. Run `npm run build:pages` (refresh static data with `npm run build:data` or the relevant build script when data changed).

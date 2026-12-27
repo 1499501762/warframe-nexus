@@ -3,6 +3,7 @@ import { FEATURES, featureByPath } from './features.js';
 import { createI18n, detectLang, loadLocale, normalizeLang } from './i18n.js';
 import { createLocalizer } from './localize.js';
 import { normalizeWorldstate } from './normalize.js';
+import { applyClanWeeklyCache } from './clan-weekly-cache.js';
 import { parseArbitrationCsv } from './arbitration.js';
 import { icon } from './icons.js';
 import { renderHome } from './pages/home.js';
@@ -17,12 +18,39 @@ import { createDropsPage, DROPS_UPDATED_EVENT } from './pages/drops.js';
 import { renderNotFound, renderPlaceholder } from './pages/placeholder.js';
 import { loadSteelPathIncursions } from './steel-path-incursions.js';
 import { loadVersionedJson } from './versioned-data.js';
+import { getStaticWorldstateFreshness } from './worldstate-freshness.js';
+import {
+  applyCustomColorOverrides,
+  contrastWarnings,
+  CUSTOM_COLOR_ADVANCED_VARIABLES,
+  CUSTOM_COLOR_AUTO_STORAGE_KEY,
+  CUSTOM_COLOR_CORE_VARIABLES,
+  CUSTOM_COLOR_GENERATED_STORAGE_KEY,
+  CUSTOM_COLOR_GROUPS,
+  CUSTOM_COLOR_LABELS,
+  CUSTOM_COLOR_STORAGE_KEY,
+  CUSTOM_COLOR_VARIABLES,
+  customColorsFor,
+  generateAdvancedColors,
+  MIN_CONTRAST_RATIO,
+  normalizeHexColor,
+  parseCustomColorAuto,
+  parseCustomColors,
+} from './custom-colors.js';
+import {
+  initGreenScreenMode,
+  isGreenScreenActive,
+  subscribeGreenScreen,
+} from './green-screen.js';
 
 const THEME_KEY = 'wf-nexus-theme';
+const COLOR_KEY = CUSTOM_COLOR_STORAGE_KEY;
 const LANG_KEY = 'wf-nexus-lang';
 const REGION_KEY = 'wf-nexus-region';
 const REFRESH_MS = 5 * 60_000;
 const FETCH_TIMEOUT_MS = 25_000;
+const WORLDSTATE_API_TIMEOUT_MS = 8_000;
+const STATIC_WORLDSTATE_STALE_CODE = 'static-worldstate-stale';
 
 function normalizeRegion(value) {
   return value === 'cn' ? 'cn' : 'global';
@@ -30,6 +58,13 @@ function normalizeRegion(value) {
 
 function dataKey(lang, region) {
   return `${lang}:${region}`;
+}
+
+function buildWorldstateModel(raw, now, options = {}, region = 'global') {
+  return applyClanWeeklyCache(normalizeWorldstate(raw, now, options), {
+    region,
+    now: now.getTime(),
+  });
 }
 
 const state = {
@@ -49,13 +84,19 @@ const state = {
   refreshBlockedUntil: 0,
   refreshFailures: 0,
   expiryRefreshAfter: 0,
+  customColors: {},
+  autoAdvanced: true,
+  generatedColors: {},
+  effectiveColors: {},
 };
 
 const main = document.getElementById('main');
 const navList = document.getElementById('nav-list');
 const languageSwitch = document.getElementById('language-switch');
 const themeSwitch = document.getElementById('theme-switch');
+const colorCustomizeButton = document.getElementById('color-customize');
 const nav = document.querySelector('.site-nav');
+let colorDialog = null;
 
 function readStorage(key) {
   try {
@@ -74,6 +115,94 @@ function writeStorage(key, value) {
   }
 }
 
+function readCustomColors() {
+  return parseCustomColors(readStorage(COLOR_KEY));
+}
+
+function readCustomColorAuto() {
+  return parseCustomColorAuto(readStorage(CUSTOM_COLOR_AUTO_STORAGE_KEY));
+}
+
+function readEffectiveCoreColors() {
+  const styles = getComputedStyle(document.documentElement);
+  const colors = {};
+  for (const variable of CUSTOM_COLOR_CORE_VARIABLES) {
+    colors[variable] = normalizeHexColor(styles.getPropertyValue(variable));
+  }
+  return colors;
+}
+
+function syncCustomColorButton() {
+  if (!colorCustomizeButton) return;
+  colorCustomizeButton.classList.toggle(
+    'is-customized',
+    Object.keys(state.customColors || {}).length > 0,
+  );
+}
+
+function applyCurrentCustomColorOverrides() {
+  applyCustomColorOverrides(
+    document.documentElement,
+    isGreenScreenActive() ? {} : state.effectiveColors,
+  );
+  syncCustomColorButton();
+}
+
+function applyCustomColorState(colors = readCustomColors()) {
+  state.customColors = parseCustomColors(colors);
+  state.autoAdvanced = readCustomColorAuto();
+  const manualCore = customColorsFor(state.customColors, CUSTOM_COLOR_CORE_VARIABLES);
+  if (state.autoAdvanced) {
+    if (Object.keys(state.customColors).length > 0) {
+      applyCustomColorOverrides(document.documentElement, manualCore);
+      const generated = generateAdvancedColors(readEffectiveCoreColors());
+      state.generatedColors = generated;
+      state.effectiveColors = { ...manualCore, ...generated };
+      writeStorage(CUSTOM_COLOR_GENERATED_STORAGE_KEY, JSON.stringify(generated));
+    } else {
+      state.generatedColors = {};
+      state.effectiveColors = {};
+      writeStorage(CUSTOM_COLOR_GENERATED_STORAGE_KEY, null);
+    }
+  } else {
+    state.generatedColors = {};
+    state.effectiveColors = state.customColors;
+    writeStorage(CUSTOM_COLOR_GENERATED_STORAGE_KEY, null);
+  }
+  applyCurrentCustomColorOverrides();
+}
+
+function persistCustomColorState(colors) {
+  state.customColors = parseCustomColors(colors);
+  writeStorage(
+    COLOR_KEY,
+    Object.keys(state.customColors).length ? JSON.stringify(state.customColors) : null,
+  );
+  applyCustomColorState(state.customColors);
+}
+
+function setCustomColorAuto(autoAdvanced) {
+  if (autoAdvanced) {
+    writeStorage(CUSTOM_COLOR_AUTO_STORAGE_KEY, 'on');
+    applyCustomColorState();
+    return;
+  }
+  const effective = readEffectiveColors();
+  const next = { ...state.customColors };
+  if (Object.keys(state.generatedColors || {}).length > 0) {
+    for (const variable of CUSTOM_COLOR_ADVANCED_VARIABLES) {
+      if (!next[variable] && effective[variable]) next[variable] = effective[variable];
+    }
+  }
+  state.customColors = parseCustomColors(next);
+  writeStorage(
+    COLOR_KEY,
+    Object.keys(state.customColors).length ? JSON.stringify(state.customColors) : null,
+  );
+  writeStorage(CUSTOM_COLOR_AUTO_STORAGE_KEY, 'off');
+  applyCustomColorState();
+}
+
 function currentTheme() {
   const value = readStorage(THEME_KEY);
   return value === 'light' || value === 'dark' ? value : 'auto';
@@ -89,6 +218,8 @@ function applyTheme(theme) {
   syncThemeSwitch(normalized);
   if (normalized === 'auto') writeStorage(THEME_KEY, null);
   else writeStorage(THEME_KEY, normalized);
+  applyCustomColorState();
+  if (colorDialog?.open) renderColorDialog();
 }
 
 function applyStaticTranslations() {
@@ -469,16 +600,30 @@ function renderRoute(options = {}) {
   if (feature.id === 'todo') {
     const token = state.renderToken;
     const key = dataKey(state.lang, state.region);
-    const cached = state.data.get(key);
+    const cached = getUsableWorldstateCache(key);
     let page;
     const refreshTodoModel = async () => {
-      const { raw, meta } = await loadWorldstate(state.lang, { region: state.region });
-      if (token !== state.renderToken || state.page !== page) {
-        throw new Error('Todo page is no longer active');
-      }
-      const model = normalizeWorldstate(raw, new Date(), { arbitrationSchedule: state.arbitration });
-      state.data.set(key, { model, meta, fetchedAt: Date.now() });
-      return { model, meta };
+      const applyWorldstate = (raw, meta) => {
+        if (token !== state.renderToken || state.page !== page) return null;
+        const model = buildWorldstateModel(raw, new Date(), {
+          arbitrationSchedule: state.arbitration,
+        }, state.region);
+        state.data.set(key, { model, meta, fetchedAt: Date.now() });
+        return { model, meta };
+      };
+      const hasModel = Boolean(getUsableWorldstateCache(key)?.model);
+      const { raw, meta } = await loadWorldstate(state.lang, {
+        region: state.region,
+        onStatic: hasModel
+          ? undefined
+          : (result) => {
+            const applied = applyWorldstate(result.raw, result.meta);
+            if (applied) page.update({ ...applied, error: null });
+          },
+      });
+      const applied = applyWorldstate(raw, meta);
+      if (!applied) throw new Error('Todo page is no longer active');
+      return applied;
     };
     page = createTodoPage({
       i18n: state.i18n,
@@ -502,7 +647,10 @@ function renderRoute(options = {}) {
       if (options.focus !== false) focusMain();
     }).catch((error) => {
       if (token !== state.renderToken || state.page !== page) return;
-      page.update({ error: error?.message || 'Network error' });
+      const message = error?.code === STATIC_WORLDSTATE_STALE_CODE
+        ? state.i18n.t('common.snapshotExpired')
+        : (error?.message || 'Network error');
+      page.update({ error: message });
     });
     return;
   }
@@ -583,7 +731,7 @@ function renderRoute(options = {}) {
     return;
   }
 
-  const cached = state.data.get(dataKey(state.lang, state.region));
+  const cached = getUsableWorldstateCache(dataKey(state.lang, state.region));
   const hasModel = Boolean(cached?.model);
   state.pendingSection = preserveScroll ? null : (route.section || null);
   const page = createLivePage({
@@ -648,10 +796,15 @@ function applyArbitrationBundle(bundle) {
 
 function refreshModelsWithArbitration(schedule) {
   for (const [key, raw] of state.raw.entries()) {
-    const existing = state.data.get(key);
+    const existing = getUsableWorldstateCache(key);
     if (!existing?.model) continue;
     try {
-      const model = normalizeWorldstate(raw, new Date(), { arbitrationSchedule: schedule });
+      const model = buildWorldstateModel(
+        raw,
+        new Date(),
+        { arbitrationSchedule: schedule },
+        existing.meta?.region || state.region,
+      );
       state.data.set(key, { ...existing, model });
     } catch (error) {
       console.warn('Could not apply refreshed arbitration schedule:', error);
@@ -695,14 +848,78 @@ function externalApiBase() {
   return new URL(value, document.baseURI);
 }
 
-async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
+function assertFreshStaticWorldstate(result) {
+  const freshness = getStaticWorldstateFreshness(result.meta, result.raw);
+  if (freshness.fresh) return result;
+  const error = new Error('Static worldstate snapshot is stale');
+  error.code = STATIC_WORLDSTATE_STALE_CODE;
+  error.ageMs = freshness.ageMs;
+  throw error;
+}
+
+function isStaticWorldstateCacheFresh(entry, now = Date.now()) {
+  if (!entry?.meta?.static) return true;
+  return getStaticWorldstateFreshness(entry.meta, null, now).fresh;
+}
+
+function getUsableWorldstateCache(key, now = Date.now()) {
+  const entry = state.data.get(key);
+  if (!entry) return null;
+  return isStaticWorldstateCacheFresh(entry, now) ? entry : null;
+}
+
+function purgeExpiredStaticWorldstate(now = Date.now()) {
+  for (const [key, entry] of state.data) {
+    if (!entry?.meta?.static || isStaticWorldstateCacheFresh(entry, now)) continue;
+    state.data.delete(key);
+    state.raw.delete(key);
+  }
+}
+
+function expireStaleStaticWorldstateView(now = Date.now()) {
+  const route = parseHash().page;
+  const key = dataKey(state.lang, state.region);
+  const cached = state.data.get(key);
+  const expiredCurrent = (route === 'live' || route === 'todo')
+    && Boolean(cached?.meta?.static)
+    && !isStaticWorldstateCacheFresh(cached, now);
+  purgeExpiredStaticWorldstate(now);
+  if (!expiredCurrent) return;
+  if (!state.page) return;
+  if (route === 'live') {
+    state.page.update?.({ model: null, meta: null, error: null, loading: true });
+    if (!state.loading) refreshLive(false);
+  } else {
+    renderRoute({ focus: false });
+  }
+}
+
+async function readStaticWorldstate(lang, region) {
+  const payload = await fetchJson(new URL(
+    `data/${region === 'cn' ? 'worldstate-cn.json' : 'worldstate.json'}`,
+    document.baseURI,
+  ));
+  if (!payload || !payload.data) throw new Error('Malformed static worldstate snapshot');
+  return assertFreshStaticWorldstate({
+    raw: payload.data,
+    meta: {
+      ...(payload.meta || {}),
+      lang,
+      region,
+      stale: false,
+      static: true,
+    },
+  });
+}
+
+async function loadWorldstate(lang, { fresh = false, region = 'global', onStatic = null } = {}) {
   const embedded = globalThis.__WF_NEXUS_EMBEDDED__;
   const staticMode = document.querySelector('meta[name="wf-nexus-mode"]')?.content === 'static'
     || Boolean(embedded);
   const embeddedSnapshot = embedded?.snapshots?.[region]
     || (region === 'global' ? embedded?.snapshot : null);
   if (embeddedSnapshot) {
-    return {
+    return assertFreshStaticWorldstate({
       raw: embeddedSnapshot.data,
       meta: {
         ...(embeddedSnapshot.meta || {}),
@@ -711,10 +928,39 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
         stale: false,
         static: true,
       },
-    };
+    });
   }
 
   const desktop = globalThis.wfNexusDesktop;
+  const apiBase = desktop ? null : externalApiBase();
+  const hasLiveSource = typeof desktop?.fetchWorldstate === 'function'
+    || Boolean(apiBase)
+    || (!staticMode && !desktop);
+  let staticResult = null;
+  let staticError = null;
+  let staticAttempted = false;
+  const preloadStatic = async () => {
+    staticAttempted = true;
+    try {
+      staticResult = await readStaticWorldstate(lang, region);
+      return staticResult;
+    } catch (error) {
+      staticError = error;
+      return null;
+    }
+  };
+
+  if (onStatic && hasLiveSource) {
+    const initial = await preloadStatic();
+    if (initial) {
+      try {
+        onStatic(initial);
+      } catch (error) {
+        console.warn('Could not display static worldstate snapshot:', error);
+      }
+    }
+  }
+
   let externalError = null;
   if (typeof desktop?.fetchWorldstate === 'function') {
     try {
@@ -738,7 +984,6 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
       externalError = error;
     }
   }
-  const apiBase = desktop ? null : externalApiBase();
   if (apiBase) {
     try {
       const base = apiBase.href.endsWith('/') ? apiBase.href : `${apiBase.href}/`;
@@ -746,7 +991,7 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
       url.searchParams.set('lang', lang);
       url.searchParams.set('region', region);
       if (fresh) url.searchParams.set('fresh', '1');
-      const payload = await fetchJson(url);
+      const payload = await fetchJson(url, WORLDSTATE_API_TIMEOUT_MS);
       if (!payload || !payload.data) throw new Error('Malformed external worldstate response');
       if (region === 'cn' && payload.meta?.region !== 'cn') {
         throw new Error('External API did not return China worldstate');
@@ -771,7 +1016,7 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
       const url = new URL(`api/worldstate?lang=${encodeURIComponent(lang)}`, document.baseURI);
       url.searchParams.set('region', region);
       if (fresh) url.searchParams.set('fresh', '1');
-      const payload = await fetchJson(url);
+      const payload = await fetchJson(url, WORLDSTATE_API_TIMEOUT_MS);
       if (!payload || !payload.data) throw new Error('Malformed worldstate response');
       return { raw: payload.data, meta: payload.meta || { lang, fetchedAt: new Date().toISOString() } };
     } catch (error) {
@@ -782,24 +1027,27 @@ async function loadWorldstate(lang, { fresh = false, region = 'global' } = {}) {
   // GitHub Pages is static and cannot proxy the official feed (the official
   // endpoint does not send CORS headers). Use the build-time official
   // snapshot generated by `npm run build:pages`.
-  try {
-    const snapshotName = region === 'cn' ? 'worldstate-cn.json' : 'worldstate.json';
-    const payload = await fetchJson(new URL(`data/${snapshotName}`, document.baseURI));
-    if (!payload || !payload.data) throw new Error('Malformed static worldstate snapshot');
+  if (staticResult) {
+    try {
+      assertFreshStaticWorldstate(staticResult);
+    } catch (error) {
+      staticResult = null;
+      staticError = error;
+      staticAttempted = true;
+    }
+  }
+  if (!staticResult && !staticAttempted) await preloadStatic();
+  if (staticResult) {
     return {
-      raw: payload.data,
+      raw: staticResult.raw,
       meta: {
-        ...(payload.meta || {}),
-        lang,
-        region,
-        stale: false,
-        static: true,
+        ...staticResult.meta,
         serverStarting: !desktop && Boolean(externalError),
       },
     };
-  } catch (staticError) {
-    throw externalError || serverError || staticError;
   }
+  if (staticError?.code === STATIC_WORLDSTATE_STALE_CODE) throw staticError;
+  throw externalError || serverError || staticError || new Error('Could not load worldstate');
 }
 
 function retryAfterMs(value) {
@@ -830,23 +1078,38 @@ async function refreshLive(manual = false, renderToken = state.renderToken) {
   state.page?.setLoading(true);
   try {
     const cacheKey = dataKey(lang, region);
+    const cached = getUsableWorldstateCache(cacheKey);
+    const applyWorldstate = (result, loading) => {
+      if (renderToken !== state.renderToken || lang !== state.lang || region !== state.region) return null;
+      state.raw.set(cacheKey, result.raw);
+      const model = buildWorldstateModel(result.raw, new Date(), {
+        arbitrationSchedule: state.arbitration,
+      }, region);
+      state.data.set(cacheKey, { model, meta: result.meta, fetchedAt: Date.now() });
+      state.page?.update({ model, meta: result.meta, error: null, loading });
+      return { model, meta: result.meta };
+    };
     const arbitrationPromise = state.arbitration ? null : loadArbitrationData();
-    const { raw, meta } = await loadWorldstate(lang, { fresh: manual, region });
-    if (renderToken !== state.renderToken || lang !== state.lang || region !== state.region) return;
-    state.raw.set(cacheKey, raw);
-    const model = normalizeWorldstate(raw, new Date(), { arbitrationSchedule: state.arbitration });
+    const { raw, meta } = await loadWorldstate(lang, {
+      fresh: manual,
+      region,
+      onStatic: cached?.model
+        ? undefined
+        : (result) => {
+          applyWorldstate(result, true);
+        },
+    });
+    if (!applyWorldstate({ raw, meta }, false)) return;
     state.refreshFailures = 0;
-    state.data.set(cacheKey, { model, meta, fetchedAt: Date.now() });
-    state.page?.update({ model, meta, error: null, loading: false });
     arbitrationPromise?.then((arbitrationSchedule) => {
       if (!arbitrationSchedule
         || renderToken !== state.renderToken
         || lang !== state.lang
         || region !== state.region) return;
       const latestRaw = state.raw.get(cacheKey);
-      const latest = state.data.get(cacheKey);
+      const latest = getUsableWorldstateCache(cacheKey);
       if (!latestRaw || !latest) return;
-      const refreshed = normalizeWorldstate(latestRaw, new Date(), { arbitrationSchedule });
+      const refreshed = buildWorldstateModel(latestRaw, new Date(), { arbitrationSchedule }, region);
       state.data.set(cacheKey, { ...latest, model: refreshed });
       state.page?.update({ model: refreshed });
     }).catch(() => {});
@@ -862,13 +1125,24 @@ async function refreshLive(manual = false, renderToken = state.renderToken) {
     const retryAfter = retryAfterMs(error?.retryAfter);
     const backoff = Math.min(300_000, 15_000 * 2 ** Math.min(state.refreshFailures - 1, 5));
     state.refreshBlockedUntil = Date.now() + Math.max(retryAfter, backoff);
-    const previous = state.data.get(dataKey(lang, region));
-    state.data.set(dataKey(lang, region), {
-      ...(previous || {}),
-      error: error?.message || 'Network error',
-    });
+    const cacheKey = dataKey(lang, region);
+    const previous = state.data.get(cacheKey);
+    const previousStaticExpired = Boolean(previous?.meta?.static)
+      && !isStaticWorldstateCacheFresh(previous, Date.now());
+    const showSnapshotExpired = previousStaticExpired
+      || (error?.code === STATIC_WORLDSTATE_STALE_CODE && !previous?.model);
+    const message = showSnapshotExpired
+      ? state.i18n.t('common.snapshotExpired')
+      : (error?.message || 'Network error');
+    if (previousStaticExpired) {
+      state.data.delete(cacheKey);
+      state.raw.delete(cacheKey);
+    } else {
+      state.data.set(cacheKey, { ...(previous || {}), error: message });
+    }
     state.page?.update({
-      error: error?.message || 'Network error',
+      ...(previousStaticExpired ? { model: null, meta: null } : {}),
+      error: message,
       loading: false,
     });
   } finally {
@@ -961,6 +1235,293 @@ function setRegion(region) {
   renderRoute({ focus: false });
 }
 
+function parseHexInput(value) {
+  const text = String(value ?? '').trim();
+  return normalizeHexColor(text.startsWith('#') ? text : `#${text}`);
+}
+
+function readEffectiveColors() {
+  const styles = getComputedStyle(document.documentElement);
+  const colors = {};
+  for (const variable of CUSTOM_COLOR_VARIABLES) {
+    colors[variable] = normalizeHexColor(styles.getPropertyValue(variable));
+  }
+  return colors;
+}
+
+function colorDialogId(variable, suffix) {
+  return `color-${variable.replace(/^--/, '')}-${suffix}`;
+}
+
+function renderColorDialog() {
+  if (!colorDialog || !state.i18n) return;
+  const i18n = state.i18n;
+  const effective = readEffectiveColors();
+  const contrastHost = el('div', { class: 'color-contrast', attrs: { role: 'status' } });
+  let contrastSignature = null;
+  const updateContrast = () => {
+    const warnings = contrastWarnings(readEffectiveColors());
+    const signature = warnings
+      .map((warning) => `${warning.foreground}:${warning.background}:${warning.ratio.toFixed(2)}`)
+      .join('|');
+    if (signature === contrastSignature) return;
+    contrastSignature = signature;
+    contrastHost.classList.toggle('is-warning', warnings.length > 0);
+    contrastHost.classList.toggle('is-ok', warnings.length === 0);
+    if (!warnings.length) {
+      contrastHost.replaceChildren(el('p', {
+        class: 'color-contrast__message',
+        text: i18n.t('colors.contrastOk', { minimum: MIN_CONTRAST_RATIO.toFixed(1) }),
+      }));
+      return;
+    }
+    contrastHost.replaceChildren(
+      el('h3', { class: 'color-contrast__title', text: i18n.t('colors.contrastTitle') }),
+      el('p', {
+        class: 'color-contrast__note',
+        text: i18n.t('colors.contrastNote', { minimum: MIN_CONTRAST_RATIO.toFixed(1) }),
+      }),
+      el('ul', { class: 'color-contrast__list' },
+        ...warnings.map((warning) => el('li', {
+          text: i18n.t('colors.contrastPair', {
+            foreground: i18n.t(CUSTOM_COLOR_LABELS[warning.foreground]),
+            background: i18n.t(CUSTOM_COLOR_LABELS[warning.background]),
+            ratio: warning.ratio.toFixed(2),
+          }),
+        })),
+      ),
+    );
+  };
+
+  const applyColor = (variable, color) => {
+    if (!color || state.customColors[variable] === color) return;
+    persistCustomColorState({ ...state.customColors, [variable]: color });
+    updateContrast();
+  };
+
+  const createColorField = (variable) => {
+    const label = i18n.t(CUSTOM_COLOR_LABELS[variable]);
+    const initial = normalizeHexColor(effective[variable]) || '#000000';
+    const picker = el('input', {
+      type: 'color',
+      class: 'color-field__picker',
+      id: colorDialogId(variable, 'picker'),
+      value: initial,
+      dataset: { colorVariable: variable },
+      attrs: {
+        'aria-label': i18n.t('colors.pickerFor', { name: label }),
+        'aria-describedby': colorDialogId(variable, 'error'),
+      },
+    });
+    const hex = el('input', {
+      type: 'text',
+      class: 'color-field__hex',
+      id: colorDialogId(variable, 'hex'),
+      value: initial,
+      dataset: { colorVariable: variable },
+      attrs: {
+        'aria-label': i18n.t('colors.hexFor', { name: label }),
+        'aria-describedby': colorDialogId(variable, 'error'),
+        spellcheck: 'false',
+        autocomplete: 'off',
+        maxlength: '7',
+        placeholder: '#69d5d0',
+      },
+    });
+    const error = el('span', {
+      class: 'color-field__error',
+      id: colorDialogId(variable, 'error'),
+      text: i18n.t('colors.invalidHex'),
+      hidden: true,
+    });
+    const clearError = () => {
+      hex.removeAttribute('aria-invalid');
+      error.hidden = true;
+    };
+    const showError = () => {
+      hex.setAttribute('aria-invalid', 'true');
+      error.hidden = false;
+    };
+    const commit = (color) => {
+      if (!color) return;
+      picker.value = color;
+      hex.value = color;
+      clearError();
+      applyColor(variable, color);
+    };
+    picker.addEventListener('input', () => {
+      const color = normalizeHexColor(picker.value);
+      if (color) commit(color);
+    });
+    hex.addEventListener('input', () => {
+      const color = parseHexInput(hex.value);
+      if (color) commit(color);
+    });
+    hex.addEventListener('change', () => {
+      const color = parseHexInput(hex.value);
+      if (color) commit(color);
+      else showError();
+    });
+    return el('div', { class: 'color-field' },
+      el('div', { class: 'color-field__label' },
+        el('span', { class: 'color-field__name', text: label }),
+        el('code', { class: 'color-field__var', text: variable }),
+      ),
+      el('div', { class: 'color-field__controls' }, picker, hex),
+      error,
+    );
+  };
+
+  const renderColorGroup = (group, headingTag = 'h3') => el('section', {
+    class: 'color-dialog__group',
+  },
+    el(headingTag, {
+      class: 'color-dialog__group-title',
+      text: i18n.t(group.labelKey),
+    }),
+    el('div', { class: 'color-grid' },
+      ...group.variables.map((variable) => createColorField(variable)),
+    ),
+  );
+
+  const closeButton = el('button', {
+    type: 'button',
+    class: 'color-dialog__close',
+    attrs: { 'aria-label': i18n.t('colors.close') },
+  }, icon('close', 'icon'));
+  closeButton.addEventListener('click', () => colorDialog.close());
+
+  const autoInput = el('input', {
+    type: 'checkbox',
+    id: 'color-auto-advanced',
+    class: 'color-auto__input',
+    checked: state.autoAdvanced,
+    attrs: {
+      role: 'switch',
+      'aria-describedby': 'color-auto-hint',
+    },
+  });
+  autoInput.addEventListener('change', () => {
+    setCustomColorAuto(autoInput.checked);
+    renderColorDialog();
+    colorDialog.querySelector('#color-auto-advanced')?.focus({ preventScroll: true });
+  });
+  const autoControl = el('label', {
+    class: 'color-auto__control',
+    attrs: { for: 'color-auto-advanced' },
+  },
+    autoInput,
+    el('span', { class: 'color-auto__switch', attrs: { 'aria-hidden': 'true' } }),
+    el('span', { class: 'color-auto__label', text: i18n.t('colors.autoAdvanced') }),
+  );
+  const advanced = el('section', { class: 'color-advanced' },
+    el('div', { class: 'color-auto' },
+      el('div', { class: 'color-auto__copy' },
+        el('h3', {
+          class: 'color-dialog__group-title',
+          text: i18n.t('colors.advanced'),
+        }),
+        el('p', {
+          class: 'color-auto__hint',
+          id: 'color-auto-hint',
+          text: i18n.t('colors.autoAdvancedHint'),
+        }),
+      ),
+      autoControl,
+    ),
+    state.autoAdvanced
+      ? null
+      : el('div', { class: 'color-advanced__content' },
+          ...CUSTOM_COLOR_GROUPS.slice(1).map((group) => renderColorGroup(group, 'h4')),
+        ),
+  );
+
+  const restoreButton = el('button', {
+    type: 'button',
+    class: 'button button--ghost',
+    text: i18n.t('colors.restore'),
+  });
+  restoreButton.addEventListener('click', () => {
+    persistCustomColorState({});
+    renderColorDialog();
+    colorDialog.querySelector('input[type="color"]')?.focus({ preventScroll: true });
+  });
+  const doneButton = el('button', {
+    type: 'button',
+    class: 'button button--primary',
+    text: i18n.t('colors.done'),
+  });
+  doneButton.addEventListener('click', () => colorDialog.close());
+
+  colorDialog.replaceChildren(
+    el('div', { class: 'color-dialog__layout' },
+      el('div', { class: 'color-dialog__head' },
+        el('div', { class: 'color-dialog__heading' },
+          el('div', { class: 'color-dialog__title' },
+            icon('colors', 'icon'),
+            el('h2', { id: 'color-dialog-title', text: i18n.t('colors.title') }),
+          ),
+          el('p', {
+            class: 'color-dialog__description',
+            id: 'color-dialog-description',
+            text: i18n.t('colors.description'),
+          }),
+        ),
+        closeButton,
+      ),
+      el('div', { class: 'color-dialog__body' },
+        contrastHost,
+        renderColorGroup(CUSTOM_COLOR_GROUPS[0]),
+        advanced,
+      ),
+      el('div', { class: 'color-dialog__footer' },
+        restoreButton,
+        doneButton,
+      ),
+    ),
+  );
+  updateContrast();
+}
+
+function setupColorControls() {
+  if (!colorCustomizeButton) return;
+  if (!colorCustomizeButton.querySelector('.icon')) {
+    colorCustomizeButton.prepend(icon('colors', 'icon'));
+  }
+  colorCustomizeButton.setAttribute('aria-expanded', 'false');
+  colorCustomizeButton.addEventListener('click', () => {
+    if (isGreenScreenActive()) return;
+    if (!colorDialog) {
+      colorDialog = el('dialog', {
+        id: 'color-dialog',
+        class: 'color-dialog',
+        attrs: {
+          'aria-labelledby': 'color-dialog-title',
+          'aria-describedby': 'color-dialog-description',
+        },
+      });
+      colorDialog.addEventListener('close', () => {
+        colorCustomizeButton.setAttribute('aria-expanded', 'false');
+      });
+      colorDialog.addEventListener('click', (event) => {
+        if (event.target === colorDialog) colorDialog.close();
+      });
+      document.body.append(colorDialog);
+    }
+    if (colorDialog.open) return;
+    renderColorDialog();
+    colorDialog.showModal();
+    colorCustomizeButton.setAttribute('aria-expanded', 'true');
+    colorDialog.querySelector('input[type="color"]')?.focus({ preventScroll: true });
+  });
+  window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change', () => {
+    if (currentTheme() !== 'auto') return;
+    applyCustomColorState();
+    if (colorDialog?.open) renderColorDialog();
+  });
+  syncCustomColorButton();
+}
+
 function setupControls() {
   languageSwitch?.addEventListener('click', (event) => {
     const button = event.target.closest('[data-lang]');
@@ -976,6 +1537,7 @@ function setupControls() {
 function updateCountdowns() {
   if (!state.i18n) return;
   const now = Date.now();
+  expireStaleStaticWorldstateView(now);
   for (const node of document.querySelectorAll('[data-expiry]')) {
     const end = Date.parse(node.dataset.expiry);
     if (!Number.isFinite(end)) continue;
@@ -991,7 +1553,7 @@ function updateCountdowns() {
     });
   if (!hasEndedCycle || parseHash().page !== 'live' || document.visibilityState !== 'visible') return;
 
-  const cached = state.data.get(dataKey(state.lang, state.region));
+  const cached = getUsableWorldstateCache(dataKey(state.lang, state.region));
   if (!cached || cached.meta?.static) return;
   if (now < state.expiryRefreshAfter) return;
 
@@ -1050,7 +1612,7 @@ function setupAutoRefresh() {
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     if (parseHash().page !== 'live') return;
-    const cached = state.data.get(dataKey(state.lang, state.region));
+    const cached = getUsableWorldstateCache(dataKey(state.lang, state.region));
     const refreshAfter = cached?.meta?.static ? 5 * 60_000 : REFRESH_MS;
     if (cached && Date.now() - cached.fetchedAt < refreshAfter) return;
     refreshLive(false);
@@ -1059,7 +1621,7 @@ function setupAutoRefresh() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     if (parseHash().page !== 'live') return;
-    const cached = state.data.get(dataKey(state.lang, state.region));
+    const cached = getUsableWorldstateCache(dataKey(state.lang, state.region));
     const refreshAfter = cached?.meta?.static ? 5 * 60_000 : REFRESH_MS;
     if (!cached || Date.now() - cached.fetchedAt >= refreshAfter) refreshLive(false);
   });
@@ -1171,20 +1733,38 @@ function setupStorageSync() {
     if (event.key === THEME_KEY) {
       applyTheme(event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : 'auto');
     }
+    if (event.key === COLOR_KEY) {
+      applyCustomColorState();
+      if (colorDialog?.open) renderColorDialog();
+    }
+    if (event.key === CUSTOM_COLOR_AUTO_STORAGE_KEY) {
+      applyCustomColorState();
+      if (colorDialog?.open) renderColorDialog();
+    }
   });
 }
 
+function refreshSteelPathViews() {
+  const page = parseHash().page;
+  if (page !== 'live' && page !== 'todo') return;
+  state.page?.refreshDerived?.();
+}
+
 async function init() {
+  initGreenScreenMode();
+  subscribeGreenScreen((active) => {
+    applyCurrentCustomColorOverrides();
+    if (active && colorDialog?.open) colorDialog.close();
+  });
   applyTheme(currentTheme());
+  applyCustomColorState();
   state.lang = normalizeLang(readStorage(LANG_KEY) || detectLang());
   state.region = normalizeRegion(readStorage(REGION_KEY));
   await ensureLocaleAndTerms(state.lang);
   window.addEventListener(DROPS_UPDATED_EVENT, () => requestSoftRerender(['drops']));
-  void loadSteelPathIncursions(() => requestSoftRerender(['live', 'todo']))
+  void loadSteelPathIncursions(() => refreshSteelPathViews())
     .then((data) => {
-      if (data && ['live', 'todo'].includes(parseHash().page)) {
-        requestSoftRerender(['live', 'todo']);
-      }
+      if (data) refreshSteelPathViews();
     })
     .catch((error) => {
       console.warn('Could not prepare Steel Path incursion data:', error);
@@ -1194,6 +1774,7 @@ async function init() {
   renderNav();
   setupNavScrollHints();
   setupControls();
+  setupColorControls();
   setupStorageSync();
   setupServiceWorker();
   setupAutoHideHeader();

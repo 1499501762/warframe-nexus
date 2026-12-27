@@ -14,12 +14,19 @@ import {
   RivenTradeService,
   RivenTradeServiceError,
 } from './src/riven-trade-service.mjs';
+import {
+  RequestStatsStore,
+  normalizeStatsIp,
+  normalizeStatsResource,
+  statsAuthorized,
+} from './src/request-stats.mjs';
 import { WeaponStoreService } from './src/weapon-store-service.mjs';
 import { DEFAULT_TRADE_SORT_PRESET_ID } from './public/js/riven-trade-sort.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const CACHE_DIR = path.join(ROOT, '.cache');
+const STATS_DIR = path.join(ROOT, '.data');
 const PORT = Number.parseInt(process.env.PORT || '4173', 10);
 const HOST = process.env.HOST || '127.0.0.1';
 const API_TTL_MS = 30_000;
@@ -67,6 +74,16 @@ const rivenTradeService = new RivenTradeService({
     zh: JSON.parse(await readFile(path.join(PUBLIC_DIR, 'locales', 'zh-CN.json'), 'utf8')),
   },
 });
+const statsToken = process.env.WF_NEXUS_STATS_TOKEN || '';
+const statsFilePath = process.env.WF_NEXUS_STATS_FILE === 'off'
+  ? null
+  : process.env.WF_NEXUS_STATS_FILE || path.join(STATS_DIR, 'request-stats.json');
+const requestStats = new RequestStatsStore({
+  filePath: statsFilePath,
+  retentionDays: readIntEnv('WF_NEXUS_STATS_RETENTION_DAYS', 30),
+  flushDelayMs: readIntEnv('WF_NEXUS_STATS_FLUSH_MS', 5_000),
+});
+await requestStats.load();
 
 function readIntEnv(name, fallback) {
   const value = Number.parseInt(process.env[name] || '', 10);
@@ -100,12 +117,20 @@ function parseRetryAfter(value) {
 }
 
 function clientIp(request) {
+  const connecting = request.headers['cf-connecting-ip'];
+  if (typeof connecting === 'string') {
+    const normalized = normalizeStatsIp(connecting);
+    if (normalized !== 'unknown') return normalized;
+  }
   const forwarded = request.headers['x-forwarded-for'];
   if (typeof forwarded === 'string') {
     const hops = forwarded.split(',').map((hop) => hop.trim()).filter(Boolean);
-    if (hops.length) return hops.at(-1);
+    for (const hop of hops) {
+      const normalized = normalizeStatsIp(hop);
+      if (normalized !== 'unknown') return normalized;
+    }
   }
-  return request.socket?.remoteAddress || 'unknown';
+  return normalizeStatsIp(request.socket?.remoteAddress);
 }
 
 function takeToken(key, capacity, refillMs) {
@@ -464,9 +489,57 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  const statsResource = normalizeStatsResource(url.pathname);
+  if (statsResource) {
+    requestStats.record({
+      ip,
+      api: statsResource,
+      version: statsResource.startsWith('/api/')
+        ? url.searchParams.get('v') ?? request.headers['x-wf-nexus-version'] ?? ''
+        : request.headers['x-wf-nexus-version'] ?? '',
+    });
+  }
+
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     response.writeHead(405, { Allow: 'GET, HEAD' });
     response.end();
+    return;
+  }
+
+  if (url.pathname === '/api/stats') {
+    if (!takeToken(`stats:${ip}`, 30, 1_000)) {
+      sendJson(response, 429, { error: 'rate_limited' }, { 'Retry-After': '1' });
+      return;
+    }
+    if (!statsToken) {
+      sendJson(response, 503, {
+        error: 'stats_disabled',
+        message: 'Set WF_NEXUS_STATS_TOKEN to enable request statistics.',
+      });
+      return;
+    }
+    if (!statsAuthorized(request, statsToken)) {
+      sendJson(response, 401, { error: 'unauthorized' }, { 'WWW-Authenticate': 'Bearer' });
+      return;
+    }
+    const date = url.searchParams.get('date');
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      sendJson(response, 400, { error: 'invalid_date' });
+      return;
+    }
+    const rawLimit = url.searchParams.get('limit');
+    const limit = rawLimit === null ? 500 : Number.parseInt(rawLimit, 10);
+    if (!Number.isFinite(limit) || limit < 1) {
+      sendJson(response, 400, { error: 'invalid_limit' });
+      return;
+    }
+    sendJson(response, 200, requestStats.snapshot({
+      date,
+      api: url.searchParams.get('api'),
+      version: url.searchParams.get('version'),
+      ip: url.searchParams.get('ip'),
+      limit,
+    }));
     return;
   }
 
@@ -582,7 +655,10 @@ server.listen(PORT, HOST, () => {
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     weaponStoreService.dispose();
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 3000).unref();
+    const finish = () => {
+      void requestStats.close().finally(() => process.exit(0));
+    };
+    server.close(finish);
+    setTimeout(finish, 2500).unref();
   });
 }

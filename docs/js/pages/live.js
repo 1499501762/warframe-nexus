@@ -15,8 +15,11 @@ import {
   WEAPON_ELEMENT_ICONS,
   WEAPON_NAME_ZH,
   WEAPON_STORES,
+  canonicalWeaponStoreName,
   fetchRemoteWeaponStores,
   formatWeaponStoreBonus,
+  getCachedRemoteWeaponStores,
+  needsWeaponStoreRefresh,
   nextWeaponStoreReset,
 } from '../weapon-stores.js';
 import { computeBountyJobs, HEX_ALLY_AGENTS } from '../bounty-seed.js';
@@ -771,9 +774,10 @@ function renderWeaponStore(storeKey, i18n, loc, remoteStores = null) {
   const rows = offers.map((offer) => {
     const element = loc.element(offer.element);
     const icon = new URL(`${iconBase}${WEAPON_ELEMENT_ICONS[offer.element]}`, document.baseURI).href;
-    const zhName = offer.zh || WEAPON_NAME_ZH[offer.en] || offer.en;
+    const enName = canonicalWeaponStoreName(offer.en);
+    const zhName = offer.zh || WEAPON_NAME_ZH[enName] || loc.item('', offer.en) || enName;
     return el('li', { class: 'weapon-store-item' },
-      el('span', { class: 'weapon-store-item__name', text: loc.isZh ? zhName : offer.en }),
+      el('span', { class: 'weapon-store-item__name', text: loc.isZh ? zhName : enName }),
       el('span', { class: 'weapon-store-item__bonus' },
         el('span', { class: 'weapon-store-item__element' },
           el('img', {
@@ -1554,7 +1558,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   let currentMeta = meta;
   let currentError = error;
   let loading = false;
-  let remoteWeaponStores = null;
+  let remoteWeaponStores = getCachedRemoteWeaponStores();
   let weaponStoresAlive = true;
   let weaponStoresLoading = false;
   let layoutOrder = loadLayoutOrder();
@@ -2708,7 +2712,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
     if ('loading' in next) setLoading(next.loading);
     renderStatus();
     renderBody({ preserveScroll: true });
-    refreshWeaponStores();
+    if (needsWeaponStoreRefresh(remoteWeaponStores)) refreshWeaponStores();
   }
 
   function refreshWeaponStores() {
@@ -2751,7 +2755,7 @@ export function createLivePage({ i18n, loc, model = null, meta = null, error = n
   renderLayoutEditor();
   renderStatus();
   renderBody();
-  refreshWeaponStores();
+  if (needsWeaponStoreRefresh(remoteWeaponStores)) refreshWeaponStores();
   completedTimer = window.setInterval(restoreCompletedModules, 60_000);
   return {
     node: page,
